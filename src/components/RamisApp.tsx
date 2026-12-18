@@ -1,20 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BadgeCheck, Lock, MapPin, Phone, ShoppingBag } from "lucide-react";
+import { BadgeCheck, MapPin, Phone, ShoppingBag } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { timeAgo } from "@/lib/format";
 import type { MenuItem, Order } from "@/lib/types";
 import { Hero, InfoStrip, Lightbox, Menu } from "./Storefront";
 import { CartDrawer, FeedbackModal } from "./Checkout";
 import { Stars, inputCls } from "./ui";
-import AdminArea from "./admin/AdminArea";
 import logo from "@/assets/logo.png";
 import InstallApp from "./InstallApp";
+import ThemeToggle from "./ThemeToggle";
 
 export default function RamisApp() {
   const { cart } = useRamis();
-  const [view, setView] = useState<"store" | "admin">("store");
   const [cartOpen, setCartOpen] = useState(false);
   const [lightbox, setLightbox] = useState<MenuItem | null>(null);
   const [placed, setPlaced] = useState<Order | null>(null);
@@ -25,25 +24,18 @@ export default function RamisApp() {
       <div className="kente-bar h-1.5" />
       <header className="sticky top-0 z-40 border-b border-stone-200 bg-stone-50/90 backdrop-blur">
         <div className="mx-auto flex h-[60px] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <button onClick={() => setView("store")} className="flex items-center gap-3 text-left" aria-label="Rami's home">
+          <a href="#" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="flex items-center gap-3 text-left" aria-label="Rami's home">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={logo.src} alt="Rami's — Juice, Salads, Food, Groceries" className="h-12 w-auto" width={logo.width} height={logo.height} />
+            <img src={logo.src} alt="Rami's — Juice, Salads, Food, Groceries" className="h-12 w-auto rounded-lg dark:bg-white dark:px-2 dark:py-0.5" width={logo.width} height={logo.height} />
             <span className="hidden border-l border-stone-300 pl-3 text-xs font-medium leading-tight text-stone-500 md:block">
               Kitchen • Fresh Fruits • Juices
               <br />
               Tamale, Ghana
             </span>
-          </button>
+          </a>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <button
-              onClick={() => setView(view === "admin" ? "store" : "admin")}
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-200/60"
-            >
-              <Lock className="h-4 w-4" />
-              <span className="hidden sm:inline">{view === "admin" ? "Back to Store" : "Owner Admin"}</span>
-            </button>
-            {view === "store" && (
-              <button
                 onClick={() => setCartOpen(true)}
                 className="relative inline-flex items-center gap-2 rounded-full bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-800"
               >
@@ -55,21 +47,16 @@ export default function RamisApp() {
                   </span>
                 )}
               </button>
-            )}
           </div>
         </div>
       </header>
 
-      {view === "admin" ? (
-        <AdminArea />
-      ) : (
-        <main>
-          <Hero />
-          <InfoStrip />
-          <Menu onOpen={setLightbox} />
-          <Reviews />
-        </main>
-      )}
+      <main>
+        <Hero />
+        <InfoStrip />
+        <Menu onOpen={setLightbox} />
+        <Reviews />
+      </main>
 
       <Footer />
 
@@ -84,9 +71,9 @@ export default function RamisApp() {
       )}
       {lightbox && <Lightbox item={lightbox} onClose={() => setLightbox(null)} />}
       {placed && <FeedbackModal order={placed} onClose={() => setPlaced(null)} />}
-      {view === "store" && !cartOpen && <InstallApp />}
+      {!cartOpen && <InstallApp />}
 
-      {view === "store" && count > 0 && !cartOpen && (
+      {count > 0 && !cartOpen && (
         <button
           onClick={() => setCartOpen(true)}
           className="animate-pop-in fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full bg-emerald-700 px-6 py-3.5 font-semibold text-white shadow-2xl shadow-emerald-900/30 sm:hidden"

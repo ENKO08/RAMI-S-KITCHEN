@@ -401,14 +401,15 @@ export function RamisProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       // If the API is unreachable (static preview) fall back to the public demo PIN check.
       const unauthorized = e instanceof Error && /passcode/i.test(e.message);
-      if (!unauthorized) ok = pin === (process.env.NEXT_PUBLIC_ADMIN_PASSCODE || "1702");
+      // Only in offline preview: once Supabase is connected the server check is the only way in.
+      if (!unauthorized && mode === "local") ok = pin === (process.env.NEXT_PUBLIC_ADMIN_PASSCODE || "1702");
     }
     if (ok) {
       setAdminPin(pin);
       window.sessionStorage.setItem(KEY.admin, pin);
     }
     return ok;
-  }, []);
+  }, [mode]);
 
   const lockAdmin = useCallback(() => {
     setAdminPin(null);
