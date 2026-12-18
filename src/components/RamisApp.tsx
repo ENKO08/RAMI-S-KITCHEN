@@ -11,6 +11,7 @@ import { Stars, inputCls } from "./ui";
 import AdminArea from "./admin/AdminArea";
 import logo from "@/assets/logo.png";
 import InstallApp from "./InstallApp";
+import ThemeToggle from "./ThemeToggle";
 
 export default function RamisApp() {
   const { cart } = useRamis();
@@ -27,7 +28,7 @@ export default function RamisApp() {
         <div className="mx-auto flex h-[60px] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <button onClick={() => setView("store")} className="flex items-center gap-3 text-left" aria-label="Rami's home">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={logo.src} alt="Rami's — Juice, Salads, Food, Groceries" className="h-12 w-auto" width={logo.width} height={logo.height} />
+            <img src={logo.src} alt="Rami's — Juice, Salads, Food, Groceries" className="h-12 w-auto rounded-lg dark:bg-white dark:px-2 dark:py-0.5" width={logo.width} height={logo.height} />
             <span className="hidden border-l border-stone-300 pl-3 text-xs font-medium leading-tight text-stone-500 md:block">
               Kitchen • Fresh Fruits • Juices
               <br />
@@ -35,6 +36,7 @@ export default function RamisApp() {
             </span>
           </button>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <button
               onClick={() => setView(view === "admin" ? "store" : "admin")}
               className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-200/60"

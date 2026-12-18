@@ -18,7 +18,7 @@ export default function AdminArea() {
 }
 
 function AdminGate() {
-  const { unlockAdmin } = useRamis();
+  const { unlockAdmin, mode } = useRamis();
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +59,7 @@ function AdminGate() {
         <button disabled={busy || !pin} className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-stone-900 py-3 font-semibold text-white disabled:opacity-50">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Unlock Admin
         </button>
-        <p className="mt-4 text-xs text-stone-400">Demo passcode: 1702 (change it with ADMIN_PASSCODE before going live)</p>
+        {mode === "local" && <p className="mt-4 text-xs text-stone-400">Demo passcode: 1702 (change it with ADMIN_PASSCODE before going live)</p>}
       </form>
     </main>
   );

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* dark: utilities follow the "dark" class on <html> (set by the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
@@ -25,3 +28,56 @@ body { @apply bg-stone-50 text-stone-900 antialiased font-sans; }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* ===================================================================
+   Dark mode
+   Toggled by the sun/moon button (class "dark" on <html>), following the
+   phone/computer setting until the visitor picks one. Rather than adding
+   dark: variants to every component, the light-theme utilities used across
+   the app are re-pointed here, so new screens get dark mode for free.
+   Areas that are already dark (hero, footer, code blocks) are untouched.
+   =================================================================== */
+html.dark { color-scheme: dark; }
+html.dark body { background-color: #0c0a09; color: #f5f5f4; }
+
+/* Surfaces */
+.dark :is(.bg-white, .bg-white\/90, .bg-white\/95, .hover\:bg-white:hover) { background-color: #1c1917; }
+.dark .bg-white\/90 { background-color: rgb(28 25 23 / 0.9); }
+.dark .bg-white\/95 { background-color: rgb(28 25 23 / 0.95); }
+.dark :is(.bg-stone-50, .hover\:bg-stone-50:hover) { background-color: #151311; }
+.dark .bg-stone-50\/90 { background-color: rgb(12 10 9 / 0.9); }
+.dark :is(.bg-stone-100, .hover\:bg-stone-100:hover) { background-color: #292524; }
+.dark :is(.bg-stone-200, .hover\:bg-stone-200:hover) { background-color: #3a3532; }
+.dark .bg-stone-200\/70, .dark .hover\:bg-stone-200\/60:hover { background-color: rgb(68 64 60 / 0.6); }
+.dark :is(.bg-stone-300, .disabled\:bg-stone-300:disabled) { background-color: #44403c; }
+
+/* Primary dark buttons would vanish on a dark page: make them amber */
+.dark :is(button, a, label).bg-stone-900 { background-color: var(--color-amber-500); color: #1c1917; }
+.dark :is(button, a).bg-stone-900:hover { background-color: var(--color-amber-400); }
+.dark :is(button, a).bg-stone-900 :is(svg, span) { color: inherit; }
+
+/* Text */
+.dark :is(.text-stone-900, .hover\:text-stone-900:hover) { color: #f5f5f4; }
+.dark :is(.text-stone-800, .hover\:text-stone-800:hover) { color: #e7e5e4; }
+.dark .text-stone-700 { color: #d6d3d1; }
+.dark :is(.text-stone-600, .disabled\:text-stone-600:disabled) { color: #a8a29e; }
+.dark .text-stone-500 { color: #a8a29e; }
+.dark .disabled\:text-stone-300:disabled { color: #57534e; }
+
+/* Lines */
+.dark :is(.ring-stone-200, .ring-stone-300) { --tw-ring-color: #44403c; }
+.dark .hover\:ring-stone-400:hover { --tw-ring-color: #78716c; }
+.dark :is(.border-stone-200, .border-stone-300) { border-color: #3a3532; }
+.dark .divide-stone-100 > :not(:last-child) { border-color: #292524; }
+
+/* Tinted states */
+.dark :is(.bg-emerald-50, .hover\:bg-emerald-50:hover) { background-color: rgb(4 120 87 / 0.18); }
+.dark .bg-emerald-100 { background-color: rgb(4 120 87 / 0.28); }
+.dark .bg-amber-100 { background-color: rgb(245 158 11 / 0.2); }
+.dark .bg-red-50 { background-color: rgb(220 38 38 / 0.15); }
+.dark .bg-red-100 { background-color: rgb(220 38 38 / 0.25); }
+.dark .bg-sky-100 { background-color: rgb(14 165 233 / 0.22); }
+.dark :is(.text-emerald-700, .text-emerald-800) { color: #34d399; }
+.dark :is(.text-amber-700, .text-amber-800) { color: #fbbf24; }
+.dark :is(.text-red-600, .text-red-700) { color: #f87171; }
+.dark .text-sky-800 { color: #7dd3fc; }
