@@ -1,5 +1,5 @@
 // Rami's service worker: makes the app installable and keeps the shell usable on a weak connection.
-const VERSION = "ramis-v1";
+const VERSION = "ramis-v2";
 const SHELL = ["/", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -24,10 +24,10 @@ self.addEventListener("fetch", (e) => {
       fetch(req)
         .then((res) => {
           const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put("/", copy));
+          caches.open(VERSION).then((c) => c.put(url.pathname, copy));
           return res;
         })
-        .catch(() => caches.match("/")),
+        .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match("/"))),
     );
     return;
   }
