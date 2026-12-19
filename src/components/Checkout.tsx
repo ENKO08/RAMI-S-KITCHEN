@@ -5,7 +5,7 @@ import { Banknote, CheckCircle2, CreditCard, Loader2, MapPin, Minus, Plus, Shopp
 import { useRamis } from "@/lib/store";
 import { DELIVERY_ZONES } from "@/lib/seed";
 import { cedis, shortId, toGhanaMsisdn, uid } from "@/lib/format";
-import type { Order, PaymentMethod } from "@/lib/types";
+import type { Order, PaymentMethod, PaymentRequest } from "@/lib/types";
 import { Modal, ProductImage, Stars, inputCls } from "./ui";
 
 /* ---------------- Paystack inline (MTN MoMo, Telecel Cash, AT Money, Card) ---------------- */
@@ -42,20 +42,23 @@ function loadPaystack(): Promise<PaystackPopup> {
   });
 }
 
-function payWithPaystack(amountGhs: number, phone: string, name: string): Promise<string> {
+/**
+ * Opens Paystack for an order the server has already saved. The amount and email come from the
+ * server, and metadata.order_id ties the payment to the order so /api/orders/confirm and the
+ * Paystack webhook can both confirm it. Each attempt gets a fresh reference.
+ */
+function payWithPaystack(payment: PaymentRequest, phone: string, name: string): Promise<string> {
   return loadPaystack().then(
     (Pop) =>
       new Promise<string>((resolve, reject) => {
-        const msisdn = toGhanaMsisdn(phone) ?? phone.replace(/\D/g, "");
         Pop.setup({
           key: PAYSTACK_KEY!,
-          // Paystack requires an email; customers without one get a phone-based address.
-          email: `${msisdn}@customers.ramis.gh`,
-          amount: Math.round(amountGhs * 100),
-          currency: "GHS",
-          ref: `RAMIS-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          email: payment.email,
+          amount: Math.round(payment.amount * 100),
+          currency: payment.currency,
+          ref: `RAMIS-${shortId(payment.order_id)}-${Date.now().toString(36).toUpperCase()}`,
           channels: ["mobile_money", "card"],
-          metadata: { customer_name: name, phone },
+          metadata: { order_id: payment.order_id, customer_name: name, phone, source: "website" },
           callback: (res) => resolve(res.reference),
           onClose: () => reject(new Error("Payment window closed before completing.")),
         }).openIframe();
@@ -66,7 +69,9 @@ function payWithPaystack(amountGhs: number, phone: string, name: string): Promis
 /* ---------------- Cart drawer ---------------- */
 
 export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlaced: (o: Order) => void }) {
-  const { items, cart, setQty, placeOrder, mode } = useRamis();
+  const { items, cart, setQty, placeOrder, confirmPayment, cancelPendingOrder, clearCart, mode } = useRamis();
+  // Live online payments need the Paystack key; the offline preview simulates them.
+  const onlineAvailable = mode === "local" || Boolean(PAYSTACK_KEY);
   const [step, setStep] = useState<"cart" | "checkout">("cart");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -76,6 +81,8 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [demoMomo, setDemoMomo] = useState(false);
+  /** Online order already saved on the server, waiting for Paystack. */
+  const [pending, setPending] = useState<{ order: Order; payment: PaymentRequest } | null>(null);
 
   const lines = useMemo(
     () =>
@@ -96,38 +103,72 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
     return null;
   };
 
+  const details = () => ({ customer_name: name, customer_phone: phone, zone_id: zoneId, landmark, payment_method: pay });
+
+  /** Live online checkout: save the order, open Paystack, then have the server verify the payment. */
+  const payOnline = async () => {
+    let p = pending;
+    if (!p) {
+      const placed = await placeOrder(details());
+      if (!placed.payment) return onPlaced(placed.order);
+      p = { order: placed.order, payment: placed.payment };
+      setPending(p);
+    }
+    let reference: string;
+    try {
+      reference = await payWithPaystack(p.payment, phone, name);
+    } catch (e) {
+      // Order stays saved (stock held for 30 minutes) so the customer can try again or cancel.
+      setError(e instanceof Error ? e.message : "Payment was not completed.");
+      return;
+    }
+    setPending(null);
+    try {
+      const { order } = await confirmPayment(p.order.id, reference);
+      onPlaced(order);
+    } catch {
+      // Paid, but this device couldn't reach us. The Paystack webhook confirms the order anyway.
+      clearCart();
+      onPlaced({ ...p.order, payment_reference: reference });
+    }
+  };
+
   const submit = async (opts: { reference?: string | null; demoPaid?: boolean } = {}) => {
     const v = validate();
     if (v) return setError(v);
     setError(null);
     setBusy(true);
     try {
-      let reference = opts.reference ?? null;
-      if (pay === "online" && !reference && !opts.demoPaid) {
-        if (PAYSTACK_KEY) {
-          reference = await payWithPaystack(total, phone, name);
-        } else {
-          // No Paystack key configured: show a simulated MoMo prompt so the flow can be tested end-to-end.
-          setDemoMomo(true);
-          setBusy(false);
-          return;
-        }
+      if (mode === "supabase" && pay === "online") {
+        await payOnline();
+        return;
       }
-      const order = await placeOrder({
-        customer_name: name,
-        customer_phone: phone,
-        zone_id: zoneId,
-        landmark,
-        payment_method: pay,
-        payment_reference: reference,
-        demo_paid: opts.demoPaid,
-      });
+      if (pending) {
+        // Switched to pay on delivery: release the unpaid online order first.
+        await cancelPendingOrder(pending.order.id).catch(() => undefined);
+        setPending(null);
+      }
+      if (pay === "online" && !opts.demoPaid) {
+        // Offline preview: show a simulated MoMo prompt so the flow can be tested end-to-end.
+        setDemoMomo(true);
+        return;
+      }
+      const { order } = await placeOrder({ ...details(), payment_reference: opts.reference ?? null, demo_paid: opts.demoPaid });
       onPlaced(order);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
     } finally {
       setBusy(false);
     }
+  };
+
+  const cancelPending = async () => {
+    if (!pending) return;
+    setBusy(true);
+    await cancelPendingOrder(pending.order.id).catch(() => undefined);
+    setPending(null);
+    setError(null);
+    setBusy(false);
   };
 
   return (
@@ -236,13 +277,15 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold text-stone-900">Payment</legend>
                 <div className="grid gap-2">
-                  <PayOption
-                    active={pay === "online"}
-                    onClick={() => setPay("online")}
-                    Icon={Smartphone}
-                    title="MoMo / Card Online"
-                    body="MTN MoMo, Telecel Cash, AT Money or Visa/Mastercard via Paystack."
-                  />
+                  {onlineAvailable && (
+                    <PayOption
+                      active={pay === "online"}
+                      onClick={() => setPay("online")}
+                      Icon={Smartphone}
+                      title="MoMo / Card Online"
+                      body="MTN MoMo, Telecel Cash, AT Money or Visa/Mastercard via Paystack."
+                    />
+                  )}
                   <PayOption
                     active={pay === "on_delivery"}
                     onClick={() => setPay("on_delivery")}
@@ -266,6 +309,13 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
               </dl>
             )}
             {error && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+            {pending && step === "checkout" && !busy && (
+              <div className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Order <strong>#{shortId(pending.order.id)}</strong> is saved and waiting for payment. Tap Pay to try again
+                {" "}or{" "}
+                <button type="button" onClick={cancelPending} className="font-semibold underline">cancel it</button>.
+              </div>
+            )}
             {step === "cart" ? (
               <button onClick={() => setStep("checkout")} className="w-full rounded-full bg-stone-900 py-3.5 font-semibold text-white transition hover:bg-stone-800">
                 Checkout • {cedis(subtotal)}

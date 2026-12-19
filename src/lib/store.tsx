@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { DELIVERY_ZONES, SEED_ITEMS, SEED_REVIEWS } from "./seed";
 import { getSupabase, isSupabaseConfigured } from "./supabase";
 import { uid } from "./format";
-import type { MenuItem, Order, OrderStatus, PaymentMethod, PaymentStatus, Review, SmsLogEntry } from "./types";
+import type { MenuItem, Order, OrderStatus, PaymentMethod, PaymentRequest, PaymentStatus, Review, SmsLogEntry } from "./types";
 
 /* ------------------------------------------------------------------ */
 /* localStorage helpers                                                */
@@ -38,8 +38,8 @@ function save(key: string, value: unknown) {
   }
 }
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function postJson<T>(url: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
@@ -55,9 +55,15 @@ export interface CheckoutInput {
   zone_id: string;
   landmark: string;
   payment_method: PaymentMethod;
-  payment_reference: string | null;
   /** Only used in offline/demo mode where no server verification is possible. */
+  payment_reference?: string | null;
   demo_paid?: boolean;
+}
+
+/** An online order comes back with a payment request; the cart is kept until it's paid. */
+export interface PlacedOrder {
+  order: Order;
+  payment: PaymentRequest | null;
 }
 
 interface RamisStore {
@@ -70,11 +76,17 @@ interface RamisStore {
   setQty: (id: string, qty: number) => void;
   addToCart: (id: string) => void;
   clearCart: () => void;
-  placeOrder: (input: CheckoutInput) => Promise<Order>;
+  placeOrder: (input: CheckoutInput) => Promise<PlacedOrder>;
+  /** After Paystack reports success: the server verifies the payment and confirms the order. */
+  confirmPayment: (orderId: string, reference: string) => Promise<{ order: Order; confirmed: boolean }>;
+  /** Cancel an online order that wasn't paid, so its stock goes back on the menu. */
+  cancelPendingOrder: (orderId: string) => Promise<void>;
   addReview: (r: Omit<Review, "id" | "created_at" | "verified">) => Promise<void>;
   // admin
   isAdmin: boolean;
-  unlockAdmin: (pin: string) => Promise<boolean>;
+  adminEmail: string | null;
+  /** Owner sign-in. Live: Supabase Auth email + password. Offline preview: demo PIN. Returns an error message or null. */
+  unlockAdmin: (email: string, password: string) => Promise<string | null>;
   lockAdmin: () => void;
   orders: Order[];
   smsLog: SmsLogEntry[];
@@ -138,15 +150,15 @@ export function RamisProvider({ children }: { children: ReactNode }) {
   const [ownerPhone, setOwnerPhoneState] = useState("");
   const [ownerPhoneFromEnv, setOwnerPhoneFromEnv] = useState(false);
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [adminPin, setAdminPin] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
   /* ---------- initial load ---------- */
   useEffect(() => {
     setCart(load(KEY.cart, {}));
-    const pin = typeof window !== "undefined" ? window.sessionStorage.getItem(KEY.admin) : null;
-    if (pin) setAdminPin(pin);
+    if (mode === "local" && window.sessionStorage.getItem(KEY.admin) === "demo") setIsAdmin(true);
 
     if (mode === "local") {
       setItems(migrateLocalItems(load(KEY.items, SEED_ITEMS)));
@@ -278,15 +290,19 @@ export function RamisProvider({ children }: { children: ReactNode }) {
 
   /* ---------- orders ---------- */
   const placeOrder = useCallback(
-    async (input: CheckoutInput): Promise<Order> => {
+    async (input: CheckoutInput): Promise<PlacedOrder> => {
       const lines = Object.entries(cart)
         .map(([item_id, qty]) => ({ item_id, qty }))
         .filter((l) => l.qty > 0);
       if (lines.length === 0) throw new Error("Your cart is empty");
 
       if (mode === "supabase") {
-        const { order } = await postJson<{ order: Order; sms: SmsLogEntry | null }>("/api/orders", {
-          ...input,
+        const { order, payment } = await postJson<{ order: Order; payment: PaymentRequest | null }>("/api/orders", {
+          customer_name: input.customer_name,
+          customer_phone: input.customer_phone,
+          zone_id: input.zone_id,
+          landmark: input.landmark,
+          payment_method: input.payment_method,
           items: lines,
         });
         // Optimistic stock update (Realtime will confirm).
@@ -296,8 +312,9 @@ export function RamisProvider({ children }: { children: ReactNode }) {
             return l ? { ...i, stock: Math.max(0, i.stock - l.qty) } : i;
           }),
         );
-        setCart({});
-        return order;
+        // Online orders keep the cart until Paystack confirms, so the customer can retry or cancel.
+        if (!payment) setCart({});
+        return { order: normalizeOrder(order), payment };
       }
 
       // ---- local / offline mode ----
@@ -323,7 +340,7 @@ export function RamisProvider({ children }: { children: ReactNode }) {
         total: subtotal + zone.fee,
         payment_method: input.payment_method,
         payment_status: input.payment_method === "online" && (input.demo_paid || input.payment_reference) ? "paid" : "pending",
-        payment_reference: input.payment_reference,
+        payment_reference: input.payment_reference ?? null,
         status: "new",
         created_at: new Date().toISOString(),
       };
@@ -362,10 +379,20 @@ export function RamisProvider({ children }: { children: ReactNode }) {
           }),
         );
 
-      return order;
+      return { order, payment: null };
     },
     [cart, mode, persistItems, pushSms],
   );
+
+  const confirmPayment = useCallback(async (orderId: string, reference: string) => {
+    const r = await postJson<{ order: Order; confirmed: boolean }>("/api/orders/confirm", { order_id: orderId, reference });
+    setCart({});
+    return { order: normalizeOrder(r.order), confirmed: r.confirmed };
+  }, []);
+
+  const cancelPendingOrder = useCallback(async (orderId: string) => {
+    await postJson<{ cancelled: boolean }>("/api/orders/cancel", { order_id: orderId });
+  }, []);
 
   /* ---------- reviews ---------- */
   const addReview = useCallback(
@@ -387,37 +414,83 @@ export function RamisProvider({ children }: { children: ReactNode }) {
     [mode],
   );
 
-  /* ---------- admin ---------- */
+  /* ---------- admin (owner login) ---------- */
+  /** Live mode: the signed-in owner's Supabase access token (refreshed automatically by supabase-js). */
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const sb = getSupabase();
+    if (!sb) return {};
+    const { data } = await sb.auth.getSession();
+    return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {};
+  }, []);
+
   const admin = useCallback(
-    <T,>(action: string, payload: Record<string, unknown> = {}) => postJson<T>("/api/admin", { passcode: adminPin, action, payload }),
-    [adminPin],
+    async <T,>(action: string, payload: Record<string, unknown> = {}) => postJson<T>("/api/admin", { action, payload }, await authHeaders()),
+    [authHeaders],
   );
 
-  const unlockAdmin = useCallback(async (pin: string) => {
-    let ok = false;
-    try {
-      const r = await postJson<{ ok: boolean }>("/api/admin", { passcode: pin, action: "verify" });
-      ok = r.ok;
-    } catch (e) {
-      // If the API is unreachable (static preview) fall back to the public demo PIN check.
-      const unauthorized = e instanceof Error && /passcode/i.test(e.message);
-      // Only in offline preview: once Supabase is connected the server check is the only way in.
-      if (!unauthorized && mode === "local") ok = pin === (process.env.NEXT_PUBLIC_ADMIN_PASSCODE || "1702");
-    }
-    if (ok) {
-      setAdminPin(pin);
-      window.sessionStorage.setItem(KEY.admin, pin);
-    }
-    return ok;
-  }, [mode]);
+  // Restore an owner session after a reload, and drop admin access when it ends.
+  useEffect(() => {
+    const sb = getSupabase();
+    if (!sb) return;
+    let cancelled = false;
+    sb.auth.getSession().then(async ({ data }) => {
+      if (!data.session || cancelled) return;
+      try {
+        const r = await postJson<{ ok: boolean; email: string }>("/api/admin", { action: "verify" }, { Authorization: `Bearer ${data.session.access_token}` });
+        if (!cancelled && r.ok) {
+          setIsAdmin(true);
+          setAdminEmail(r.email);
+        }
+      } catch {
+        /* not an owner, or session expired: stay signed out of the console */
+      }
+    });
+    const { data: sub } = sb.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        setIsAdmin(false);
+        setAdminEmail(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const unlockAdmin = useCallback(
+    async (email: string, password: string): Promise<string | null> => {
+      const sb = getSupabase();
+      if (!sb) {
+        // Offline preview only: nothing real is behind this console.
+        if (password !== "1702") return "Incorrect demo PIN.";
+        setIsAdmin(true);
+        window.sessionStorage.setItem(KEY.admin, "demo");
+        return null;
+      }
+      const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
+      if (error || !data.session) return error?.message === "Invalid login credentials" ? "Wrong email or password." : error?.message || "Sign-in failed.";
+      try {
+        const r = await postJson<{ ok: boolean; email: string }>("/api/admin", { action: "verify" }, { Authorization: `Bearer ${data.session.access_token}` });
+        setIsAdmin(r.ok);
+        setAdminEmail(r.email);
+        return null;
+      } catch (e) {
+        await sb.auth.signOut();
+        return e instanceof Error ? e.message : "This account can't open the owner console.";
+      }
+    },
+    [],
+  );
 
   const lockAdmin = useCallback(() => {
-    setAdminPin(null);
+    setIsAdmin(false);
+    setAdminEmail(null);
     window.sessionStorage.removeItem(KEY.admin);
+    getSupabase()?.auth.signOut().catch(() => undefined);
   }, []);
 
   const refreshAdmin = useCallback(async () => {
-    if (!adminPin) return;
+    if (!isAdmin) return;
     if (mode === "local") {
       setOrders(load(KEY.orders, []));
       setSmsLog(load(KEY.sms, []));
@@ -428,15 +501,15 @@ export function RamisProvider({ children }: { children: ReactNode }) {
     setSmsLog(r.smsLog);
     setOwnerPhoneState(r.ownerPhone);
     setOwnerPhoneFromEnv(r.ownerPhoneFromEnv);
-  }, [admin, adminPin, mode]);
+  }, [admin, isAdmin, mode]);
 
   // Poll orders while the console is unlocked in Supabase mode (orders are private, so no anon Realtime).
   useEffect(() => {
-    if (!adminPin || mode !== "supabase") return;
+    if (!isAdmin || mode !== "supabase") return;
     refreshAdmin().catch(() => undefined);
     const t = window.setInterval(() => refreshAdmin().catch(() => undefined), 10000);
     return () => window.clearInterval(t);
-  }, [adminPin, mode, refreshAdmin]);
+  }, [isAdmin, mode, refreshAdmin]);
 
   const adjustStock = useCallback(
     async (id: string, delta: number) => {
@@ -486,12 +559,11 @@ export function RamisProvider({ children }: { children: ReactNode }) {
       if (status !== "out_for_delivery") return null;
       const now = new Date().toISOString();
       try {
-        const r = await postJson<{ status: SmsLogEntry["status"]; to: string; message: string; detail?: string }>("/api/sms", {
-          kind: "out_for_delivery",
-          passcode: adminPin,
-          orderId: id,
-          order: { ...order, status },
-        });
+        const r = await postJson<{ status: SmsLogEntry["status"]; to: string; message: string; detail?: string }>(
+          "/api/sms",
+          { kind: "out_for_delivery", orderId: id, order: { ...order, status } },
+          await authHeaders(),
+        );
         const entry: SmsLogEntry = { id: uid(), kind: "out_for_delivery", to: r.to, message: r.message, status: r.status, detail: r.detail, created_at: now };
         pushSms(entry);
         return entry;
@@ -509,14 +581,18 @@ export function RamisProvider({ children }: { children: ReactNode }) {
         return entry;
       }
     },
-    [admin, adminPin, mode, orders, pushSms],
+    [admin, authHeaders, mode, orders, pushSms],
   );
 
   const setPaymentStatus = useCallback(
     async (id: string, payment_status: PaymentStatus) => {
       if (mode === "supabase") await admin("setPaymentStatus", { id, payment_status });
       setOrders((prev) => {
-        const next = prev.map((o) => (o.id === id ? { ...o, payment_status } : o));
+        const next = prev.map((o) =>
+          o.id !== id
+            ? o
+            : { ...o, payment_status, status: payment_status === "paid" && (o.status === "awaiting_payment" || o.status === "cancelled") ? "new" as const : o.status },
+        );
         if (mode === "local") save(KEY.orders, next);
         return next;
       });
@@ -538,11 +614,11 @@ export function RamisProvider({ children }: { children: ReactNode }) {
       const now = new Date().toISOString();
       let entry: SmsLogEntry;
       try {
-        const r = await postJson<{ status: SmsLogEntry["status"]; to: string; message: string; detail?: string }>("/api/sms", {
-          kind: "test",
-          passcode: adminPin,
-          to,
-        });
+        const r = await postJson<{ status: SmsLogEntry["status"]; to: string; message: string; detail?: string }>(
+          "/api/sms",
+          { kind: "test", to },
+          await authHeaders(),
+        );
         entry = { id: uid(), kind: "test", to: r.to, message: r.message, status: r.status, detail: r.detail, created_at: now };
       } catch (e) {
         entry = { id: uid(), kind: "test", to, message: "Rami's SMS alerts test", status: "failed", detail: e instanceof Error ? e.message : "Failed", created_at: now };
@@ -550,7 +626,7 @@ export function RamisProvider({ children }: { children: ReactNode }) {
       pushSms(entry);
       return entry;
     },
-    [adminPin, pushSms],
+    [authHeaders, pushSms],
   );
 
   const importLocalToSupabase = useCallback(async () => {
@@ -571,7 +647,10 @@ export function RamisProvider({ children }: { children: ReactNode }) {
       clearCart,
       placeOrder,
       addReview,
-      isAdmin: Boolean(adminPin),
+      confirmPayment,
+      cancelPendingOrder,
+      isAdmin,
+      adminEmail,
       unlockAdmin,
       lockAdmin,
       orders,
@@ -589,7 +668,7 @@ export function RamisProvider({ children }: { children: ReactNode }) {
       importLocalToSupabase,
     }),
     [
-      mode, ready, items, reviews, cart, setQty, addToCart, clearCart, placeOrder, addReview, adminPin, unlockAdmin, lockAdmin,
+      mode, ready, items, reviews, cart, setQty, addToCart, clearCart, placeOrder, confirmPayment, cancelPendingOrder, addReview, isAdmin, adminEmail, unlockAdmin, lockAdmin,
       orders, smsLog, ownerPhone, ownerPhoneFromEnv, refreshAdmin, adjustStock, upsertItem, uploadPhoto, setOrderStatus,
       setPaymentStatus, setOwnerPhone, sendTestSms, importLocalToSupabase,
     ],

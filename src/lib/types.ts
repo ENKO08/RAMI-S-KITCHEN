@@ -15,7 +15,8 @@ export interface MenuItem {
 
 export type PaymentMethod = "online" | "on_delivery";
 export type PaymentStatus = "paid" | "pending";
-export type OrderStatus = "new" | "preparing" | "out_for_delivery" | "completed";
+/** awaiting_payment: online order saved, Paystack not confirmed yet. cancelled: never paid, stock returned. */
+export type OrderStatus = "awaiting_payment" | "new" | "preparing" | "out_for_delivery" | "completed" | "cancelled";
 
 export interface OrderLine {
   item_id: string;
@@ -67,4 +68,12 @@ export interface DeliveryZone {
   id: string;
   label: string;
   fee: number;
+}
+
+/** Returned by POST /api/orders for online orders: what the checkout needs to open Paystack. */
+export interface PaymentRequest {
+  order_id: string;
+  amount: number;
+  currency: "GHS";
+  email: string;
 }

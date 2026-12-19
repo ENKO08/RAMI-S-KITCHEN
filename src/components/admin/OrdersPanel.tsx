@@ -7,24 +7,33 @@ import { cedis, shortId, timeAgo } from "@/lib/format";
 import type { Order, OrderStatus } from "@/lib/types";
 
 const STATUS_STYLE: Record<OrderStatus, string> = {
+  awaiting_payment: "bg-stone-200 text-stone-700",
+  cancelled: "bg-stone-100 text-stone-500 line-through",
   new: "bg-red-100 text-red-700",
   preparing: "bg-amber-100 text-amber-800",
   out_for_delivery: "bg-sky-100 text-sky-800",
   completed: "bg-emerald-100 text-emerald-800",
 };
 const STATUS_LABEL: Record<OrderStatus, string> = {
+  awaiting_payment: "Awaiting payment",
+  cancelled: "Cancelled (unpaid)",
   new: "New",
   preparing: "Preparing",
   out_for_delivery: "Out for Delivery",
   completed: "Completed",
 };
 
+/** Orders the kitchen still has to deal with (unpaid online orders are shown, but flagged). */
+export const isOpenOrder = (o: Order) => o.status !== "completed" && o.status !== "cancelled";
+/** Orders that count as sales: not cancelled, and online ones only once paid. */
+const isRealSale = (o: Order) => o.status !== "cancelled" && o.status !== "awaiting_payment";
+
 export default function OrdersPanel() {
   const { orders, refreshAdmin, mode } = useRamis();
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [refreshing, setRefreshing] = useState(false);
-  const list = filter === "open" ? orders.filter((o) => o.status !== "completed") : orders;
-  const today = orders.filter((o) => new Date(o.created_at).toDateString() === new Date().toDateString());
+  const list = filter === "open" ? orders.filter(isOpenOrder) : orders;
+  const today = orders.filter((o) => isRealSale(o) && new Date(o.created_at).toDateString() === new Date().toDateString());
   const revenue = today.reduce((s, o) => s + o.total, 0);
 
   return (
@@ -32,7 +41,7 @@ export default function OrdersPanel() {
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Orders today" value={String(today.length)} />
         <Stat label="Revenue today" value={cedis(revenue)} />
-        <Stat label="Open orders" value={String(orders.filter((o) => o.status !== "completed").length)} />
+        <Stat label="Open orders" value={String(orders.filter((o) => isOpenOrder(o) && o.status !== "awaiting_payment").length)} />
       </div>
 
       <div className="mt-6 flex items-center justify-between gap-3">
@@ -96,9 +105,15 @@ function OrderCard({ order: o }: { order: Order }) {
   };
 
   const paid = o.payment_status === "paid";
+  const waiting = o.status === "awaiting_payment";
 
   return (
-    <article className={`rounded-3xl bg-white p-5 ring-1 ${o.status === "new" ? "ring-2 ring-red-300" : "ring-stone-200"}`}>
+    <article className={`rounded-3xl bg-white p-5 ring-1 ${o.status === "new" ? "ring-2 ring-red-300" : "ring-stone-200"} ${waiting || o.status === "cancelled" ? "opacity-70" : ""}`}>
+      {waiting && (
+        <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+          Waiting for the customer&apos;s MoMo / card payment. Don&apos;t start this order yet: it moves to New by itself once Paystack confirms, or is cancelled after 30 minutes.
+        </p>
+      )}
       <header className="flex items-start justify-between gap-3">
         <div>
           <p className="font-mono text-xs text-stone-400">#{shortId(o.id)} • {timeAgo(o.created_at)}</p>

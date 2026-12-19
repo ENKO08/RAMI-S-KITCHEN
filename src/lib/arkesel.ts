@@ -12,39 +12,78 @@ export interface SmsResult {
 }
 
 const ARKESEL_URL = "https://sms.arkesel.com/api/v2/sms/send";
+const HUBTEL_URL = "https://smsc.hubtel.com/v1/messages/send";
+
+type Provider = "arkesel" | "hubtel" | null;
 
 /**
- * Sends one SMS through Arkesel Ghana.
- * Without ARKESEL_API_KEY the message is "simulated" so previews and local dev never fail.
+ * Which SMS gateway to use. SMS_PROVIDER ("arkesel" or "hubtel") wins if set;
+ * otherwise the first one with keys is used. No keys at all = simulated mode.
+ */
+function activeProvider(): Provider {
+  const forced = (process.env.SMS_PROVIDER || "").toLowerCase();
+  const hasArkesel = Boolean(process.env.ARKESEL_API_KEY);
+  const hasHubtel = Boolean(process.env.HUBTEL_CLIENT_ID && process.env.HUBTEL_CLIENT_SECRET);
+  if (forced === "hubtel" && hasHubtel) return "hubtel";
+  if (forced === "arkesel" && hasArkesel) return "arkesel";
+  if (hasArkesel) return "arkesel";
+  if (hasHubtel) return "hubtel";
+  return null;
+}
+
+async function viaArkesel(to: string, message: string): Promise<SmsResult> {
+  const res = await fetch(ARKESEL_URL, {
+    method: "POST",
+    headers: { "api-key": process.env.ARKESEL_API_KEY!, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sender: (process.env.ARKESEL_SENDER_ID || "Ramis").slice(0, 11),
+      message,
+      recipients: [to],
+    }),
+    cache: "no-store",
+  });
+  const body = (await res.json().catch(() => ({}))) as { status?: string; message?: string };
+  return res.ok && body.status === "success"
+    ? { status: "sent", to, message, detail: "Arkesel" }
+    : { status: "failed", to, message, detail: `Arkesel: ${body.message || `HTTP ${res.status}`}` };
+}
+
+async function viaHubtel(to: string, message: string): Promise<SmsResult> {
+  const auth = Buffer.from(`${process.env.HUBTEL_CLIENT_ID}:${process.env.HUBTEL_CLIENT_SECRET}`).toString("base64");
+  const res = await fetch(HUBTEL_URL, {
+    method: "POST",
+    headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      From: (process.env.HUBTEL_SENDER_ID || "Ramis").slice(0, 11),
+      To: to,
+      Content: message,
+    }),
+    cache: "no-store",
+  });
+  const body = (await res.json().catch(() => ({}))) as { message?: string; Message?: string };
+  return res.ok
+    ? { status: "sent", to, message, detail: "Hubtel" }
+    : { status: "failed", to, message, detail: `Hubtel: ${body.message || body.Message || `HTTP ${res.status}`}` };
+}
+
+/**
+ * Sends one SMS through Arkesel or Hubtel (whichever has keys on Vercel).
+ * Without any keys the message is "simulated" so previews and local dev never fail.
  */
 export async function sendArkeselSms(rawTo: string, message: string, kind: SmsKind): Promise<SmsResult> {
   const to = toGhanaMsisdn(rawTo);
   if (!to) return { status: "failed", to: rawTo, message, detail: "Invalid Ghana phone number" };
 
-  const apiKey = process.env.ARKESEL_API_KEY;
+  const provider = activeProvider();
   let result: SmsResult;
 
-  if (!apiKey) {
-    result = { status: "simulated", to, message, detail: "ARKESEL_API_KEY not set — SMS simulated" };
+  if (!provider) {
+    result = { status: "simulated", to, message, detail: "No SMS keys set (ARKESEL_API_KEY or HUBTEL_CLIENT_ID/SECRET) — SMS simulated" };
   } else {
     try {
-      const res = await fetch(ARKESEL_URL, {
-        method: "POST",
-        headers: { "api-key": apiKey, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sender: (process.env.ARKESEL_SENDER_ID || "Ramis").slice(0, 11),
-          message,
-          recipients: [to],
-        }),
-        cache: "no-store",
-      });
-      const body = (await res.json().catch(() => ({}))) as { status?: string; message?: string };
-      result =
-        res.ok && body.status === "success"
-          ? { status: "sent", to, message }
-          : { status: "failed", to, message, detail: body.message || `Arkesel HTTP ${res.status}` };
+      result = provider === "hubtel" ? await viaHubtel(to, message) : await viaArkesel(to, message);
     } catch (err) {
-      result = { status: "failed", to, message, detail: err instanceof Error ? err.message : "Network error" };
+      result = { status: "failed", to, message, detail: `${provider === "hubtel" ? "Hubtel" : "Arkesel"}: ${err instanceof Error ? err.message : "Network error"}` };
     }
   }
 

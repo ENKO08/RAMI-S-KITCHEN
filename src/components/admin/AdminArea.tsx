@@ -19,7 +19,9 @@ export default function AdminArea() {
 
 function AdminGate() {
   const { unlockAdmin, mode } = useRamis();
-  const [pin, setPin] = useState("");
+  const live = mode === "supabase";
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,44 +33,63 @@ function AdminGate() {
           e.preventDefault();
           setBusy(true);
           setError(null);
-          const ok = await unlockAdmin(pin.trim());
+          const err = await unlockAdmin(email, password);
           setBusy(false);
-          if (!ok) {
-            setError("Incorrect passcode. This area is for Rami's staff only.");
-            setPin("");
+          if (err) {
+            setError(err);
+            setPassword("");
           }
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={logo.src} alt="Rami's" className="mx-auto h-16 w-auto" width={logo.width} height={logo.height} />
         <h1 className="mt-5 flex items-center justify-center gap-2 font-serif text-2xl font-semibold">
-          <KeyRound className="h-5 w-5 text-amber-500" /> Owner Admin
+          <KeyRound className="h-5 w-5 text-amber-500" /> Owner sign in
         </h1>
-        <p className="mt-1 text-sm text-stone-500">Enter the owner passcode to manage stock, orders and SMS alerts.</p>
+        <p className="mt-1 text-sm text-stone-500">Sign in with the owner account to manage stock, orders and SMS alerts.</p>
+        {live && (
+          <input
+            className={`${inputCls} mt-6`}
+            type="email"
+            autoComplete="username"
+            placeholder="Owner email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoFocus
+            required
+          />
+        )}
         <input
-          className={`${inputCls} mt-6 text-center text-2xl tracking-[0.5em]`}
+          className={`${inputCls} ${live ? "mt-3" : "mt-6"}`}
           type="password"
-          inputMode="numeric"
           autoComplete="current-password"
-          placeholder="••••"
-          value={pin}
-          onChange={(e) => setPin(e.target.value)}
-          autoFocus
+          placeholder={live ? "Password" : "Demo PIN"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoFocus={!live}
+          required
         />
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-        <button disabled={busy || !pin} className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-stone-900 py-3 font-semibold text-white disabled:opacity-50">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Unlock Admin
+        <button
+          disabled={busy || !password || (live && !email)}
+          className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-stone-900 py-3 font-semibold text-white disabled:opacity-50"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Sign in
         </button>
-        {mode === "local" && <p className="mt-4 text-xs text-stone-400">Demo passcode: 1702 (change it with ADMIN_PASSCODE before going live)</p>}
+        {live ? (
+          <p className="mt-4 text-xs text-stone-400">Only accounts added as Rami&apos;s owners can open this console.</p>
+        ) : (
+          <p className="mt-4 text-xs text-stone-400">Offline preview: demo PIN 1702. Once Supabase is connected, owners sign in with email and password.</p>
+        )}
       </form>
     </main>
   );
 }
 
 function AdminConsole() {
-  const { lockAdmin, orders, mode, items } = useRamis();
+  const { lockAdmin, orders, mode, items, adminEmail } = useRamis();
   const [tab, setTab] = useState<Tab>("orders");
-  const open = orders.filter((o) => o.status !== "completed").length;
+  const open = orders.filter((o) => o.status !== "completed" && o.status !== "cancelled" && o.status !== "awaiting_payment").length;
   const low = items.filter((i) => i.stock <= 5).length;
 
   const tabs: { id: Tab; label: string; Icon: typeof Package; badge?: number }[] = [
@@ -88,9 +109,10 @@ function AdminConsole() {
             <span className={`h-2 w-2 rounded-full ${mode === "supabase" ? "bg-emerald-500" : "bg-amber-500"}`} />
             {mode === "supabase" ? "Connected to Supabase PostgreSQL (live)" : "Offline preview — data saved in this browser (localStorage)"}
           </p>
+          {adminEmail && <p className="mt-0.5 text-xs text-stone-400">Signed in as {adminEmail}</p>}
         </div>
         <button onClick={lockAdmin} className="inline-flex w-fit items-center gap-2 rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700">
-          <Lock className="h-4 w-4" /> Lock Admin
+          <Lock className="h-4 w-4" /> Sign out
         </button>
       </div>
 
