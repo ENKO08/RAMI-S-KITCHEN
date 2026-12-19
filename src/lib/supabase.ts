@@ -8,12 +8,15 @@ export const isSupabaseConfigured = Boolean(url && anonKey);
 
 let browserClient: SupabaseClient | null = null;
 
-/** Browser client (anon key). Returns null when env vars are missing so the app runs on localStorage. */
+/**
+ * Browser client (publishable key). Returns null when env vars are missing so the app runs on localStorage.
+ * The session is persisted only so the owner stays signed in to the admin console; customers never sign in.
+ */
 export function getSupabase(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null;
   if (!browserClient) {
     browserClient = createClient(url!, anonKey!, {
-      auth: { persistSession: false },
+      auth: { persistSession: true, autoRefreshToken: true, storageKey: "ramis-owner-auth" },
       realtime: { params: { eventsPerSecond: 5 } },
     });
   }

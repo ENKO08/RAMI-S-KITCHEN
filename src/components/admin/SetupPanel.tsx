@@ -30,13 +30,15 @@ export function CodeBlock({ title, code, maxH = "max-h-96" }: { title: string; c
 const ENV = `NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 SUPABASE_SECRET_KEY=sb_secret_...           # server only
-ADMIN_PASSCODE=choose-a-strong-pin          # server only
-NEXT_PUBLIC_ADMIN_PASSCODE=                 # leave empty in production
 ARKESEL_API_KEY=...
 ARKESEL_SENDER_ID=Ramis
 RAMIS_OWNER_PHONE=0244123456
 NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY=pk_live_...
-PAYSTACK_SECRET_KEY=sk_live_...`;
+PAYSTACK_SECRET_KEY=sk_live_...            # server only; also signs the webhook
+
+# Owner login: Supabase → Authentication → Users → Add user,
+# then add that email to public.admins (see the SQL below).
+# Paystack webhook URL: https://YOUR-SITE/api/paystack/webhook`;
 
 const COMMANDS = `# 1. Install & run locally (works immediately on localStorage)
 npm install
@@ -52,7 +54,7 @@ vercel                     # link project (framework: Next.js, zero config)
 vercel env add NEXT_PUBLIC_SUPABASE_URL
 vercel env add NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 vercel env add SUPABASE_SECRET_KEY
-vercel env add ADMIN_PASSCODE
+vercel env add PAYSTACK_SECRET_KEY
 vercel env add ARKESEL_API_KEY
 vercel env add RAMIS_OWNER_PHONE
 vercel --prod`;

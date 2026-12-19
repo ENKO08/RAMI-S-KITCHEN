@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BadgeCheck, MapPin, Phone, ShoppingBag } from "lucide-react";
+import { BadgeCheck, ShoppingBag } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { timeAgo } from "@/lib/format";
 import type { MenuItem, Order } from "@/lib/types";
@@ -11,6 +11,7 @@ import { Stars, inputCls } from "./ui";
 import logo from "@/assets/logo.png";
 import InstallApp from "./InstallApp";
 import ThemeToggle from "./ThemeToggle";
+import SiteFooter from "./SiteFooter";
 
 export default function RamisApp() {
   const { cart } = useRamis();
@@ -34,6 +35,9 @@ export default function RamisApp() {
             </span>
           </a>
           <div className="flex items-center gap-2">
+            <a href="/about" className="rounded-full px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-200/60">
+              About
+            </a>
             <ThemeToggle />
             <button
                 onClick={() => setCartOpen(true)}
@@ -58,7 +62,7 @@ export default function RamisApp() {
         <Reviews />
       </main>
 
-      <Footer />
+      <SiteFooter />
 
       {cartOpen && (
         <CartDrawer
@@ -169,35 +173,5 @@ function Reviews() {
         )}
       </div>
     </section>
-  );
-}
-
-function Footer() {
-  return (
-    <footer className="bg-stone-900 text-stone-400">
-      <div className="kente-bar h-1" />
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 text-sm sm:grid-cols-3 sm:px-6 lg:px-8">
-        <div>
-          <span className="inline-block rounded-2xl bg-white px-4 py-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={logo.src} alt="Rami's" className="h-14 w-auto" width={logo.width} height={logo.height} />
-          </span>
-          <p className="mt-3">Kitchen • Fresh Fruits • Juices</p>
-          <p className="mt-4 max-w-xs">Authentic Ghanaian food and cold-pressed juice, made fresh every morning in Tamale.</p>
-        </div>
-        <div>
-          <p className="font-semibold text-white">Visit &amp; pickup</p>
-          <p className="mt-2 flex items-start gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0" /> Tamale, Northern Region, Ghana</p>
-          <p className="mt-2 flex items-start gap-2"><Phone className="mt-0.5 h-4 w-4 shrink-0" /> Order online — we&apos;ll call to confirm</p>
-        </div>
-        <div>
-          <p className="font-semibold text-white">Hours</p>
-          <p className="mt-2">Mon – Sat: 8:00 am – 9:00 pm</p>
-          <p>Sunday: 12:00 pm – 8:00 pm</p>
-          <p className="mt-4 text-xs text-stone-500">Delivery within Tamale Metropolis only.</p>
-        </div>
-      </div>
-      <p className="border-t border-stone-800 py-5 text-center text-xs text-stone-500">© {new Date().getFullYear()} Rami&apos;s, Tamale. All prices in Ghana Cedis (GH₵).</p>
-    </footer>
   );
 }

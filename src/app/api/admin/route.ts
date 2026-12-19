@@ -1,30 +1,31 @@
 /**
- * POST /api/admin — every owner action goes through here and is checked against the
- * server-side ADMIN_PASSCODE. Uses the Supabase service role, so orders, phone numbers
- * and stock are never writable from the browser with the public anon key.
+ * POST /api/admin — every owner action goes through here. The caller must send a Supabase Auth
+ * access token for a user listed in public.admins (see requireAdmin). Uses the Supabase secret
+ * key, so orders, phone numbers and stock are never writable from the browser with the public key.
  */
 import { PHOTO_BUCKET } from "@/lib/supabase";
-import { checkPasscode, getServiceClient, json } from "@/lib/server";
+import { requireAdmin, json } from "@/lib/server";
 import type { MenuItem, OrderStatus } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Body = { passcode?: string; action?: string; payload?: Record<string, unknown> };
+type Body = { action?: string; payload?: Record<string, unknown> };
 
-const STATUSES: OrderStatus[] = ["new", "preparing", "out_for_delivery", "completed"];
+const STATUSES: OrderStatus[] = ["new", "preparing", "out_for_delivery", "completed", "cancelled"];
 
 export async function POST(req: Request) {
-  const { passcode, action, payload = {} } = (await req.json().catch(() => ({}))) as Body;
-  if (!checkPasscode(passcode)) return json({ error: "Wrong passcode" }, 401);
-  if (action === "verify") return json({ ok: true, supabase: Boolean(getServiceClient()) });
-
-  const db = getServiceClient();
-  if (!db) return json({ error: "Supabase service role is not configured" }, 503);
+  const auth = await requireAdmin(req);
+  if (auth instanceof Response) return auth;
+  const { db } = auth;
+  const { action, payload = {} } = (await req.json().catch(() => ({}))) as Body;
+  if (action === "verify") return json({ ok: true, email: auth.email });
 
   switch (action) {
     case "listAll": {
+      // Put back stock held by online orders that were never paid (30 minutes).
+      await db.rpc("release_stale_orders", { p_minutes: 30 });
       const [orders, sms, setting] = await Promise.all([
         db.from("orders").select("*").order("created_at", { ascending: false }).limit(200),
         db.from("sms_log").select("*").order("created_at", { ascending: false }).limit(100),
@@ -86,7 +87,15 @@ export async function POST(req: Request) {
     case "setPaymentStatus": {
       const { id, payment_status } = payload as { id: string; payment_status: "paid" | "pending" };
       if (payment_status !== "paid" && payment_status !== "pending") return json({ error: "Invalid payment status" }, 400);
-      const { data, error } = await db.from("orders").update({ payment_status }).eq("id", id).select().single();
+      if (payment_status === "paid") {
+        // Same path as a Paystack confirmation: moves "awaiting payment" orders into the kitchen queue.
+        const { error: payErr } = await db.rpc("mark_order_paid", { p_id: id, p_reference: null, p_amount: null });
+        if (payErr) return json({ error: payErr.message }, 500);
+      }
+      const { data, error } =
+        payment_status === "paid"
+          ? await db.from("orders").select("*").eq("id", id).single()
+          : await db.from("orders").update({ payment_status }).eq("id", id).select().single();
       if (error) return json({ error: error.message }, 500);
       return json({ order: data });
     }

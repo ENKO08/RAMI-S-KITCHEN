@@ -1,13 +1,21 @@
 /**
- * POST /api/orders — places an order against Supabase (used when Supabase is connected).
- * Prices and delivery fees are recomputed server-side, stock is deducted atomically by the
- * place_order() Postgres function, Paystack payments are verified, and Rami's phone gets an SMS.
+ * POST /api/orders — places an order against Supabase (used by the website and the mobile app).
+ *
+ * Prices and delivery fees are recomputed server-side and stock is deducted atomically by the
+ * place_order() Postgres function.
+ *
+ *  - Pay on delivery / pickup: the order goes straight to the kitchen ("new") and Rami's gets an SMS.
+ *  - Online (Paystack): the order is SAVED FIRST as "awaiting_payment" with its stock reserved, and
+ *    the response carries what the checkout needs to open Paystack. The order is marked paid by
+ *    /api/orders/confirm (called by the app after payment) or /api/paystack/webhook (called by
+ *    Paystack itself), whichever arrives first; only then does Rami's get the SMS. Unpaid orders
+ *    release their stock after 30 minutes.
  */
-import { newOrderMessage, resolveOwnerPhone, sendArkeselSms } from "@/lib/arkesel";
 import { toGhanaMsisdn } from "@/lib/format";
-import { verifyPaystack } from "@/lib/paystack";
+import { notifyOwnerOfOrder, paystackEmailFor } from "@/lib/orders";
 import { DELIVERY_ZONES } from "@/lib/seed";
 import { getServiceClient, json } from "@/lib/server";
+import type { Order, PaymentRequest } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +27,6 @@ interface Body {
   landmark?: string;
   items?: { item_id: string; qty: number }[];
   payment_method?: "online" | "on_delivery";
-  payment_reference?: string | null;
 }
 
 export async function POST(req: Request) {
@@ -29,31 +36,24 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as Body;
   const name = (b.customer_name || "").trim().slice(0, 80);
   const phone = (b.customer_phone || "").trim();
+  const msisdn = toGhanaMsisdn(phone);
   const zone = DELIVERY_ZONES.find((z) => z.id === b.zone_id);
   const landmark = (b.landmark || "").trim().slice(0, 240);
   const items = (b.items || []).filter((l) => typeof l.item_id === "string" && Number.isInteger(l.qty) && l.qty > 0 && l.qty <= 50);
 
   if (!name) return json({ error: "Please enter your name" }, 400);
-  if (!toGhanaMsisdn(phone)) return json({ error: "Please enter a valid Ghana phone number" }, 400);
+  if (!msisdn) return json({ error: "Please enter a valid Ghana phone number" }, 400);
   if (!zone) return json({ error: "Please choose a Tamale delivery zone or Store Pickup" }, 400);
   if (zone.id !== "pickup" && landmark.length < 3) return json({ error: "Please add a landmark or house number" }, 400);
   if (items.length === 0) return json({ error: "Your cart is empty" }, 400);
   if (b.payment_method !== "online" && b.payment_method !== "on_delivery") return json({ error: "Choose a payment method" }, 400);
-
-  // Server-side total for payment verification.
-  const { data: priced, error: priceErr } = await db
-    .from("menu_items")
-    .select("id, price")
-    .in("id", items.map((l) => l.item_id));
-  if (priceErr) return json({ error: priceErr.message }, 500);
-  const subtotal = items.reduce((s, l) => s + Number(priced?.find((p) => p.id === l.item_id)?.price ?? 0) * l.qty, 0);
-  const total = subtotal + zone.fee;
-
-  let payment_status: "paid" | "pending" = "pending";
-  if (b.payment_method === "online" && b.payment_reference) {
-    const v = await verifyPaystack(b.payment_reference);
-    if (v.ok && v.amountGhs + 0.001 >= total) payment_status = "paid";
+  const online = b.payment_method === "online";
+  if (online && !process.env.PAYSTACK_SECRET_KEY) {
+    return json({ error: "Online payment isn't available right now. Please choose pay on delivery." }, 400);
   }
+
+  // Put back stock held by online orders that were never paid, so it can be sold again.
+  await db.rpc("release_stale_orders", { p_minutes: 30 });
 
   const { data: order, error } = await db.rpc("place_order", {
     p: {
@@ -65,8 +65,8 @@ export async function POST(req: Request) {
       landmark,
       items,
       payment_method: b.payment_method,
-      payment_status,
-      payment_reference: b.payment_reference ?? null,
+      payment_status: "pending",
+      status: online ? "awaiting_payment" : "new",
     },
   });
 
@@ -74,8 +74,13 @@ export async function POST(req: Request) {
     const m = error.message.match(/OUT_OF_STOCK:(.+)/);
     return json({ error: m ? `Sorry, ${m[1]} just sold out or has fewer left. Please update your cart.` : error.message }, 409);
   }
+  const placed = order as Order;
 
-  const owner = await resolveOwnerPhone();
-  const sms = owner ? await sendArkeselSms(owner, newOrderMessage(order), "new_order") : null;
-  return json({ order, sms });
+  if (online) {
+    const payment: PaymentRequest = { order_id: placed.id, amount: Number(placed.total), currency: "GHS", email: paystackEmailFor(msisdn) };
+    return json({ order: placed, payment });
+  }
+
+  const sms = await notifyOwnerOfOrder(placed);
+  return json({ order: placed, payment: null, sms });
 }
