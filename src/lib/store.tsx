@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { DELIVERY_ZONES, SEED_ITEMS, SEED_REVIEWS } from "./seed";
+import { DELIVERY_ZONES, SEED_COUPONS, SEED_ITEMS, SEED_REVIEWS, couponDiscount, deliveryFeeFor, normalizeCode } from "./seed";
 import { getSupabase, isSupabaseConfigured } from "./supabase";
-import { uid } from "./format";
-import type { MenuItem, Order, OrderStatus, PaymentMethod, PaymentRequest, PaymentStatus, Review, SmsLogEntry } from "./types";
+import { shortId, toGhanaMsisdn, uid } from "./format";
+import type { Coupon, MenuItem, Order, OrderStatus, PaymentMethod, PaymentRequest, PaymentStatus, Review, SmsLogEntry, TrackedOrder } from "./types";
 
 /* ------------------------------------------------------------------ */
 /* localStorage helpers                                                */
@@ -18,7 +18,34 @@ const KEY = {
   ownerPhone: "ramis:v1:ownerPhone",
   cart: "ramis:v1:cart",
   admin: "ramis:v1:adminSession",
+  coupons: "ramis:v1:coupons",
+  /** Orders placed on this device (id + phone), for "Track my order". */
+  myOrders: "ramis:v1:myOrders",
 } as const;
+
+export interface DeviceOrder {
+  id: string;
+  phone: string;
+  created_at: string;
+}
+
+function rememberOrder(o: Order) {
+  const list = load<DeviceOrder[]>(KEY.myOrders, []).filter((x) => x.id !== o.id);
+  save(KEY.myOrders, [{ id: o.id, phone: o.customer_phone, created_at: o.created_at }, ...list].slice(0, 30));
+}
+
+const toTracked = (o: Order): TrackedOrder => ({
+  id: o.id,
+  status: o.status,
+  payment_method: o.payment_method,
+  payment_status: o.payment_status,
+  items: o.items,
+  zone_label: o.zone_label,
+  delivery_fee: Number(o.delivery_fee),
+  discount: Number(o.discount ?? 0),
+  total: Number(o.total),
+  created_at: o.created_at,
+});
 
 function load<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -55,6 +82,8 @@ export interface CheckoutInput {
   zone_id: string;
   landmark: string;
   payment_method: PaymentMethod;
+  coupon_code?: string | null;
+  notes?: string;
   /** Only used in offline/demo mode where no server verification is possible. */
   payment_reference?: string | null;
   demo_paid?: boolean;
@@ -74,7 +103,8 @@ interface RamisStore {
   // cart
   cart: Record<string, number>;
   setQty: (id: string, qty: number) => void;
-  addToCart: (id: string) => void;
+  /** Adds qty (default 1), capped at live stock. */
+  addToCart: (id: string, qty?: number) => void;
   clearCart: () => void;
   placeOrder: (input: CheckoutInput) => Promise<PlacedOrder>;
   /** After Paystack reports success: the server verifies the payment and confirms the order. */
@@ -82,6 +112,12 @@ interface RamisStore {
   /** Cancel an online order that wasn't paid, so its stock goes back on the menu. */
   cancelPendingOrder: (orderId: string) => Promise<void>;
   addReview: (r: Omit<Review, "id" | "created_at" | "verified">) => Promise<void>;
+  /** Checks a coupon against a subtotal. Throws with a customer-friendly message if it can't be used. */
+  checkCoupon: (code: string, subtotal: number) => Promise<{ code: string; discount: number }>;
+  /** Orders placed on this device, with their latest status. */
+  trackMyOrders: () => Promise<TrackedOrder[]>;
+  /** Find one order by its 6-character number and the phone used to order. */
+  lookupOrder: (phone: string, code: string) => Promise<TrackedOrder>;
   // admin
   isAdmin: boolean;
   adminEmail: string | null;
@@ -101,6 +137,10 @@ interface RamisStore {
   setOwnerPhone: (phone: string) => Promise<void>;
   sendTestSms: (to: string) => Promise<SmsLogEntry>;
   importLocalToSupabase: () => Promise<number>;
+  coupons: Coupon[];
+  refreshCoupons: () => Promise<void>;
+  upsertCoupon: (c: Coupon) => Promise<void>;
+  deleteCoupon: (code: string) => Promise<void>;
 }
 
 const Ctx = createContext<RamisStore | null>(null);
@@ -152,6 +192,7 @@ export function RamisProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -261,11 +302,11 @@ export function RamisProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const addToCart = useCallback((id: string) => {
+  const addToCart = useCallback((id: string, qty = 1) => {
     setCart((prev) => {
       const item = itemsRef.current.find((i) => i.id === id);
       if (!item) return prev;
-      const q = Math.min(item.stock, (prev[id] ?? 0) + 1);
+      const q = Math.min(item.stock, (prev[id] ?? 0) + Math.max(1, Math.floor(qty)));
       if (q <= 0) return prev;
       return { ...prev, [id]: q };
     });
@@ -303,8 +344,11 @@ export function RamisProvider({ children }: { children: ReactNode }) {
           zone_id: input.zone_id,
           landmark: input.landmark,
           payment_method: input.payment_method,
+          coupon_code: input.coupon_code || undefined,
+          notes: input.notes || undefined,
           items: lines,
         });
+        rememberOrder(order);
         // Optimistic stock update (Realtime will confirm).
         persistItems((prev) =>
           prev.map((i) => {
@@ -327,17 +371,34 @@ export function RamisProvider({ children }: { children: ReactNode }) {
         return { item_id: item.id, name: item.name, price: item.price, qty: l.qty };
       });
       const subtotal = orderLines.reduce((s, l) => s + l.price * l.qty, 0);
+      const fee = deliveryFeeFor(zone, orderLines.map((l) => current.find((i) => i.id === l.item_id)!));
+      let discount = 0;
+      let couponCode: string | null = null;
+      if (input.coupon_code) {
+        const all = load<Coupon[]>(KEY.coupons, SEED_COUPONS);
+        const c = all.find((x) => x.code === normalizeCode(input.coupon_code!));
+        const r = couponDiscount(c, subtotal);
+        if ("error" in r) throw new Error(r.error);
+        discount = r.discount;
+        couponCode = c!.code;
+        const next = all.map((x) => (x.code === c!.code ? { ...x, uses: x.uses + 1 } : x));
+        save(KEY.coupons, next);
+        setCoupons(next);
+      }
       const order: Order = {
         id: uid(),
         customer_name: input.customer_name.trim(),
         customer_phone: input.customer_phone.trim(),
         zone_id: zone.id,
         zone_label: zone.label,
-        delivery_fee: zone.fee,
+        delivery_fee: fee,
         landmark: input.landmark.trim(),
         items: orderLines,
         subtotal,
-        total: subtotal + zone.fee,
+        discount,
+        coupon_code: couponCode,
+        notes: (input.notes ?? "").trim().slice(0, 300),
+        total: subtotal - discount + fee,
         payment_method: input.payment_method,
         payment_status: input.payment_method === "online" && (input.demo_paid || input.payment_reference) ? "paid" : "pending",
         payment_reference: input.payment_reference ?? null,
@@ -356,6 +417,7 @@ export function RamisProvider({ children }: { children: ReactNode }) {
         save(KEY.orders, next);
         return next;
       });
+      rememberOrder(order);
       setCart({});
 
       // Fire the owner SMS alert (simulated if Arkesel isn't configured or API routes are unavailable).
@@ -410,6 +472,48 @@ export function RamisProvider({ children }: { children: ReactNode }) {
         save(KEY.reviews, next);
         return next;
       });
+    },
+    [mode],
+  );
+
+  /* ---------- coupons + order tracking (customers) ---------- */
+  const checkCoupon = useCallback(
+    async (code: string, subtotal: number) => {
+      const c = normalizeCode(code);
+      if (!c) throw new Error("Enter a coupon code.");
+      if (mode === "supabase") {
+        const r = await postJson<{ code: string; discount: number }>("/api/coupons", { code: c, subtotal });
+        return { code: r.code, discount: r.discount };
+      }
+      const r = couponDiscount(load<Coupon[]>(KEY.coupons, SEED_COUPONS).find((x) => x.code === c), subtotal);
+      if ("error" in r) throw new Error(r.error);
+      return { code: c, discount: r.discount };
+    },
+    [mode],
+  );
+
+  const trackMyOrders = useCallback(async (): Promise<TrackedOrder[]> => {
+    const mine = load<DeviceOrder[]>(KEY.myOrders, []);
+    if (!mine.length) return [];
+    if (mode === "local") {
+      const all = load<Order[]>(KEY.orders, []);
+      return mine.map((m) => all.find((o) => o.id === m.id)).filter((o): o is Order => Boolean(o)).map(toTracked);
+    }
+    const r = await postJson<{ orders: TrackedOrder[] }>("/api/orders/track", { orders: mine.map(({ id, phone }) => ({ id, phone })) });
+    return r.orders.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }, [mode]);
+
+  const lookupOrder = useCallback(
+    async (phone: string, code: string): Promise<TrackedOrder> => {
+      if (mode === "supabase") {
+        const r = await postJson<{ orders: TrackedOrder[] }>("/api/orders/track", { phone, code });
+        return r.orders[0];
+      }
+      const want = code.replace(/[^0-9a-z]/gi, "").toUpperCase();
+      const msisdn = toGhanaMsisdn(phone);
+      const o = load<Order[]>(KEY.orders, []).find((x) => shortId(x.id) === want && msisdn && toGhanaMsisdn(x.customer_phone) === msisdn);
+      if (!o) throw new Error("We couldn't find that order. Check the order number and phone, or call us.");
+      return toTracked(o);
     },
     [mode],
   );
@@ -635,6 +739,40 @@ export function RamisProvider({ children }: { children: ReactNode }) {
     return r.imported;
   }, [admin]);
 
+  const refreshCoupons = useCallback(async () => {
+    if (mode === "local") return setCoupons(load(KEY.coupons, SEED_COUPONS));
+    const r = await admin<{ coupons: Coupon[] }>("listCoupons");
+    setCoupons(r.coupons.map((c) => ({ ...c, value: Number(c.value), min_subtotal: Number(c.min_subtotal) })));
+  }, [admin, mode]);
+
+  const upsertCoupon = useCallback(
+    async (c: Coupon) => {
+      const coupon = { ...c, code: normalizeCode(c.code) };
+      if (mode === "supabase") {
+        await admin("upsertCoupon", { coupon });
+        return refreshCoupons();
+      }
+      const all = load<Coupon[]>(KEY.coupons, SEED_COUPONS);
+      const next = all.some((x) => x.code === coupon.code) ? all.map((x) => (x.code === coupon.code ? { ...coupon, uses: x.uses } : x)) : [coupon, ...all];
+      save(KEY.coupons, next);
+      setCoupons(next);
+    },
+    [admin, mode, refreshCoupons],
+  );
+
+  const deleteCoupon = useCallback(
+    async (code: string) => {
+      if (mode === "supabase") {
+        await admin("deleteCoupon", { code });
+        return refreshCoupons();
+      }
+      const next = load<Coupon[]>(KEY.coupons, SEED_COUPONS).filter((x) => x.code !== code);
+      save(KEY.coupons, next);
+      setCoupons(next);
+    },
+    [admin, mode, refreshCoupons],
+  );
+
   const value = useMemo<RamisStore>(
     () => ({
       mode,
@@ -666,11 +804,19 @@ export function RamisProvider({ children }: { children: ReactNode }) {
       setOwnerPhone,
       sendTestSms,
       importLocalToSupabase,
+      checkCoupon,
+      trackMyOrders,
+      lookupOrder,
+      coupons,
+      refreshCoupons,
+      upsertCoupon,
+      deleteCoupon,
     }),
     [
       mode, ready, items, reviews, cart, setQty, addToCart, clearCart, placeOrder, confirmPayment, cancelPendingOrder, addReview, isAdmin, adminEmail, unlockAdmin, lockAdmin,
       orders, smsLog, ownerPhone, ownerPhoneFromEnv, refreshAdmin, adjustStock, upsertItem, uploadPhoto, setOrderStatus,
-      setPaymentStatus, setOwnerPhone, sendTestSms, importLocalToSupabase,
+      setPaymentStatus, setOwnerPhone, sendTestSms, importLocalToSupabase, checkCoupon, trackMyOrders, lookupOrder,
+      coupons, refreshCoupons, upsertCoupon, deleteCoupon,
     ],
   );
 
@@ -679,7 +825,9 @@ export function RamisProvider({ children }: { children: ReactNode }) {
 
 /** Swap the old placeholder stock photos saved by earlier preview builds for the current seed photos. */
 function migrateLocalItems(list: MenuItem[]): MenuItem[] {
-  return list.map((i) => {
+  // Builds saved before "Packages & Plans" existed: add the starter packages once.
+  const missing = list.some((i) => i.category === "packages") ? [] : SEED_ITEMS.filter((s) => s.category === "packages");
+  return [...list, ...missing].map((i) => {
     if (!i.image_url.startsWith("https://images.unsplash.com/")) return i;
     const seed = SEED_ITEMS.find((s) => s.id === i.id);
     return seed ? { ...i, image_url: seed.image_url } : i;
@@ -691,5 +839,5 @@ function normalizeItem(i: MenuItem): MenuItem {
   return { ...i, price: Number(i.price), stock: Number(i.stock) };
 }
 function normalizeOrder(o: Order): Order {
-  return { ...o, subtotal: Number(o.subtotal), total: Number(o.total), delivery_fee: Number(o.delivery_fee) };
+  return { ...o, subtotal: Number(o.subtotal), total: Number(o.total), delivery_fee: Number(o.delivery_fee), discount: Number(o.discount ?? 0) };
 }

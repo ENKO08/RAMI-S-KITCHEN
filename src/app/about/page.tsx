@@ -54,7 +54,7 @@ export default function AboutPage() {
                 <img src={founder.photo} alt={founder.name} className="aspect-[4/5] w-full object-cover" />
               ) : (
                 <div className="flex aspect-[4/5] items-center justify-center font-serif text-7xl font-semibold text-emerald-700/60">
-                  {founder.name.split(" ").map((w) => w[0]).join("").slice(0, 2)}
+                  {(() => { const w = founder.name.trim().split(/\s+/); return (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); })()}
                 </div>
               )}
             </div>

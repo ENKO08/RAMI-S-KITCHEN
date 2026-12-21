@@ -5,7 +5,8 @@
  */
 import { PHOTO_BUCKET } from "@/lib/supabase";
 import { requireAdmin, json } from "@/lib/server";
-import type { MenuItem, OrderStatus } from "@/lib/types";
+import { normalizeCode } from "@/lib/seed";
+import type { Coupon, MenuItem, OrderStatus } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
         stock: Math.max(0, Math.trunc(item.stock ?? 0)),
         image_url: item.image_url ?? "",
         is_active: item.is_active ?? true,
+        free_delivery: Boolean(item.free_delivery),
       };
       const { data, error } = await db.from("menu_items").upsert(row).select().single();
       if (error) return json({ error: error.message }, 500);
@@ -103,6 +105,40 @@ export async function POST(req: Request) {
     case "setOwnerPhone": {
       const phone = String(payload.phone ?? "").trim();
       const { error } = await db.from("app_settings").upsert({ key: "owner_phone", value: phone });
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true });
+    }
+
+    case "listCoupons": {
+      const { data, error } = await db.from("coupons").select("*").order("created_at", { ascending: false });
+      if (error) return json({ error: error.message }, 500);
+      return json({ coupons: data });
+    }
+
+    case "upsertCoupon": {
+      const c = payload.coupon as Partial<Coupon>;
+      const code = normalizeCode(String(c?.code ?? ""));
+      const value = Number(c?.value);
+      if (!/^[A-Z0-9_-]{3,24}$/.test(code)) return json({ error: "Codes are 3–24 letters or numbers, no spaces." }, 400);
+      if (c.kind !== "percent" && c.kind !== "amount") return json({ error: "Choose percent or amount off." }, 400);
+      if (!(value > 0) || (c.kind === "percent" && value > 100)) return json({ error: "Enter a valid discount." }, 400);
+      const row = {
+        code,
+        kind: c.kind,
+        value,
+        min_subtotal: Math.max(0, Number(c.min_subtotal) || 0),
+        active: c.active ?? true,
+        expires_at: c.expires_at || null,
+        max_uses: c.max_uses && c.max_uses > 0 ? Math.trunc(c.max_uses) : null,
+      };
+      const { data, error } = await db.from("coupons").upsert(row).select().single();
+      if (error) return json({ error: error.message }, 500);
+      return json({ coupon: data });
+    }
+
+    case "deleteCoupon": {
+      const code = normalizeCode(String(payload.code ?? ""));
+      const { error } = await db.from("coupons").delete().eq("code", code);
       if (error) return json({ error: error.message }, 500);
       return json({ ok: true });
     }

@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Banknote, CheckCircle2, CreditCard, Loader2, MapPin, Minus, Plus, ShoppingBag, Smartphone, Store, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Banknote, CheckCircle2, CreditCard, Loader2, MapPin, Minus, PackageSearch, Plus, ShoppingBag, Smartphone, Store, Tag, Trash2, Truck, X } from "lucide-react";
 import { useRamis } from "@/lib/store";
-import { DELIVERY_ZONES } from "@/lib/seed";
+import { DELIVERY_ZONES, deliveryFeeFor } from "@/lib/seed";
 import { cedis, shortId, toGhanaMsisdn, uid } from "@/lib/format";
 import type { Order, PaymentMethod, PaymentRequest } from "@/lib/types";
 import { Modal, ProductImage, Stars, inputCls } from "./ui";
@@ -69,7 +69,7 @@ function payWithPaystack(payment: PaymentRequest, phone: string, name: string): 
 /* ---------------- Cart drawer ---------------- */
 
 export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlaced: (o: Order) => void }) {
-  const { items, cart, setQty, placeOrder, confirmPayment, cancelPendingOrder, clearCart, mode } = useRamis();
+  const { items, cart, setQty, placeOrder, confirmPayment, cancelPendingOrder, clearCart, checkCoupon, mode } = useRamis();
   // Live online payments need the Paystack key; the offline preview simulates them.
   const onlineAvailable = mode === "local" || Boolean(PAYSTACK_KEY);
   const [step, setStep] = useState<"cart" | "checkout">("cart");
@@ -81,6 +81,12 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [demoMomo, setDemoMomo] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; discount: number } | null>(null);
+  const [couponMsg, setCouponMsg] = useState<string | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
   /** Online order already saved on the server, waiting for Paystack. */
   const [pending, setPending] = useState<{ order: Order; payment: PaymentRequest } | null>(null);
 
@@ -93,7 +99,42 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
   );
   const zone = DELIVERY_ZONES.find((z) => z.id === zoneId)!;
   const subtotal = lines.reduce((s, l) => s + l.item.price * l.qty, 0);
-  const total = subtotal + zone.fee;
+  const hasFreeDelivery = lines.some((l) => l.item.free_delivery);
+  const hasPackage = lines.some((l) => l.item.category === "packages");
+  const fee = deliveryFeeFor(zone, lines.map((l) => l.item));
+  const discount = coupon ? coupon.discount : 0;
+  const total = subtotal - discount + fee;
+
+  // Re-check the coupon whenever the basket changes (minimum spend, percent of a new subtotal).
+  useEffect(() => {
+    if (!coupon) return;
+    let live = true;
+    checkCoupon(coupon.code, subtotal)
+      .then((r) => live && (r.discount !== coupon.discount) && setCoupon(r))
+      .catch((e: Error) => {
+        if (!live) return;
+        setCoupon(null);
+        setCouponMsg(e.message);
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subtotal]);
+
+  const applyCoupon = async () => {
+    setCouponBusy(true);
+    setCouponMsg(null);
+    try {
+      setCoupon(await checkCoupon(couponInput, subtotal));
+      setCouponOpen(false);
+    } catch (e) {
+      setCoupon(null);
+      setCouponMsg(e instanceof Error ? e.message : "That coupon can't be used.");
+    } finally {
+      setCouponBusy(false);
+    }
+  };
   const count = lines.reduce((s, l) => s + l.qty, 0);
 
   const validate = () => {
@@ -103,7 +144,7 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
     return null;
   };
 
-  const details = () => ({ customer_name: name, customer_phone: phone, zone_id: zoneId, landmark, payment_method: pay });
+  const details = () => ({ customer_name: name, customer_phone: phone, zone_id: zoneId, landmark, payment_method: pay, coupon_code: coupon?.code ?? null, notes });
 
   /** Live online checkout: save the order, open Paystack, then have the server verify the payment. */
   const payOnline = async () => {
@@ -156,7 +197,9 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
       const { order } = await placeOrder({ ...details(), payment_reference: opts.reference ?? null, demo_paid: opts.demoPaid });
       onPlaced(order);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+      const msg = e instanceof Error ? e.message : "Something went wrong. Please try again.";
+      if (coupon && /coupon/i.test(msg)) setCoupon(null);
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -225,6 +268,11 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
                   </div>
                 </li>
               ))}
+              {hasFreeDelivery && (
+                <li className="flex items-center gap-2 rounded-2xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-900 ring-1 ring-amber-200">
+                  <Truck className="h-4 w-4 shrink-0" /> Your plan comes with free delivery on this whole order.
+                </li>
+              )}
             </ul>
           ) : (
             <form
@@ -262,7 +310,9 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
                         {z.id === "pickup" ? <Store className="h-4 w-4 text-stone-500" /> : <MapPin className="h-4 w-4 text-stone-500" />}
                         {z.label}
                       </span>
-                      <span className="font-semibold">{z.fee === 0 ? "Free" : cedis(z.fee)}</span>
+                      <span className="font-semibold">
+                        {z.fee === 0 ? "Free" : hasFreeDelivery ? <><s className="font-normal text-stone-400">{cedis(z.fee)}</s> Free</> : cedis(z.fee)}
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -271,6 +321,21 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
                   placeholder={zoneId === "pickup" ? "Pickup note (optional)" : "Landmark / house number (e.g. Near Kalpohin Police Station, H/No. KP 24)"}
                   value={landmark}
                   onChange={(e) => setLandmark(e.target.value)}
+                />
+              </fieldset>
+
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-stone-900">{hasPackage ? "Plan details & notes" : "Order note (optional)"}</legend>
+                <textarea
+                  className={`${inputCls} min-h-20`}
+                  maxLength={300}
+                  placeholder={
+                    hasPackage
+                      ? "Flavours and delivery days, e.g. 3 sobolo + 2 mango, deliver Mon–Fri around 10 am, start next Monday"
+                      : "Anything we should know? e.g. less pepper, call when you arrive"
+                  }
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
                 />
               </fieldset>
 
@@ -301,11 +366,47 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
 
         {lines.length > 0 && (
           <footer className="border-t border-stone-200 bg-white px-5 py-4">
-            {step === "checkout" && (
+            <div className="mb-3">
+              {coupon ? (
+                <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-200">
+                  <span className="flex items-center gap-2 font-semibold"><Tag className="h-4 w-4" /> {coupon.code} applied</span>
+                  <button type="button" onClick={() => { setCoupon(null); setCouponInput(""); }} className="text-xs font-semibold underline">Remove</button>
+                </div>
+              ) : couponOpen ? (
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    applyCoupon();
+                  }}
+                >
+                  <input
+                    className={`${inputCls} uppercase`}
+                    placeholder="Coupon code"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value)}
+                    autoFocus
+                    aria-label="Coupon code"
+                  />
+                  <button disabled={couponBusy || !couponInput.trim()} className="flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                    {couponBusy && <Loader2 className="h-4 w-4 animate-spin" />} Apply
+                  </button>
+                </form>
+              ) : (
+                <button type="button" onClick={() => setCouponOpen(true)} className="flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:underline">
+                  <Tag className="h-4 w-4" /> Add coupon code
+                </button>
+              )}
+              {couponMsg && !coupon && <p className="mt-1.5 text-xs text-red-600">{couponMsg}</p>}
+            </div>
+            {(step === "checkout" || coupon) && (
               <dl className="mb-3 space-y-1 text-sm">
                 <div className="flex justify-between text-stone-600"><dt>Subtotal</dt><dd>{cedis(subtotal)}</dd></div>
-                <div className="flex justify-between text-stone-600"><dt>{zone.id === "pickup" ? "Store pickup" : "Delivery"}</dt><dd>{zone.fee === 0 ? "Free" : cedis(zone.fee)}</dd></div>
-                <div className="flex justify-between pt-1 text-base font-bold"><dt>Total</dt><dd>{cedis(total)}</dd></div>
+                {coupon && <div className="flex justify-between text-emerald-700"><dt>Coupon {coupon.code}</dt><dd>− {cedis(discount)}</dd></div>}
+                {step === "checkout" && (
+                  <div className="flex justify-between text-stone-600"><dt>{zone.id === "pickup" ? "Store pickup" : "Delivery"}</dt><dd>{fee === 0 ? "Free" : cedis(fee)}</dd></div>
+                )}
+                {step === "checkout" && <div className="flex justify-between pt-1 text-base font-bold"><dt>Total</dt><dd>{cedis(total)}</dd></div>}
               </dl>
             )}
             {error && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -318,7 +419,7 @@ export function CartDrawer({ onClose, onPlaced }: { onClose: () => void; onPlace
             )}
             {step === "cart" ? (
               <button onClick={() => setStep("checkout")} className="w-full rounded-full bg-stone-900 py-3.5 font-semibold text-white transition hover:bg-stone-800">
-                Checkout • {cedis(subtotal)}
+                Checkout • {cedis(subtotal - discount)}
               </button>
             ) : (
               <div className="flex gap-2">
@@ -421,6 +522,9 @@ export function FeedbackModal({ order, onClose }: { order: Order; onClose: () =>
             {order.items.map((l) => (
               <li key={l.item_id} className="flex justify-between"><span>{l.qty} × {l.name}</span><span>{cedis(l.price * l.qty)}</span></li>
             ))}
+            {!!order.discount && (
+              <li className="flex justify-between text-emerald-700"><span>Coupon {order.coupon_code}</span><span>− {cedis(order.discount)}</span></li>
+            )}
             <li className="flex justify-between text-stone-500"><span>{order.zone_label}</span><span>{order.delivery_fee ? cedis(order.delivery_fee) : "Free"}</span></li>
           </ul>
           <div className="mt-2 flex justify-between border-t border-stone-200 pt-2 font-bold"><span>Total</span><span>{cedis(order.total)}</span></div>
@@ -432,6 +536,9 @@ export function FeedbackModal({ order, onClose }: { order: Order; onClose: () =>
               : <span className="text-stone-600">Pay {cedis(order.total)} on {order.zone_id === "pickup" ? "pickup" : "delivery"} (cash or MoMo)</span>}
           </p>
         </div>
+        <a href="/orders" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:underline">
+          <PackageSearch className="h-4 w-4" /> Track this order (order no. {shortId(order.id)})
+        </a>
 
         {state === "done" ? (
           <p className="mt-6 rounded-2xl bg-emerald-50 p-4 text-center text-sm font-medium text-emerald-800">Thank you for the review! It&apos;s now live on our page.</p>

@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowRight, ChefHat, Clock, Eye, Flame, Leaf, MapPin, Plus, Search, ShieldCheck, ShoppingBag, Truck } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChefHat, Clock, Eye, Flame, Gift, Leaf, MapPin, MessageCircle, PartyPopper, Phone, Plus, Repeat, Search, ShieldCheck, ShoppingBag, Truck } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { CATEGORY_LABELS, DELIVERY_ZONES, commonsSourcePage } from "@/lib/seed";
+import { SITE, prettyPhone, telLink, whatsappLink } from "@/lib/site";
 import { cedis } from "@/lib/format";
 import type { Category, MenuItem } from "@/lib/types";
-import { Modal, ProductImage, StockBadge } from "./ui";
+import { Modal, ProductImage, QtyStepper, StockBadge } from "./ui";
 
 type Filter = "all" | Category;
 
@@ -106,7 +107,7 @@ export function Menu({ onOpen }: { onOpen: (item: MenuItem) => void }) {
   }, [items, filter, q, inStockOnly]);
 
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: 0, dishes: 0, juices: 0, fruits: 0 };
+    const c: Record<Filter, number> = { all: 0, dishes: 0, juices: 0, fruits: 0, packages: 0 };
     items.forEach((i) => {
       if (!i.is_active) return;
       c.all++;
@@ -128,7 +129,7 @@ export function Menu({ onOpen }: { onOpen: (item: MenuItem) => void }) {
       <div className="sticky top-[60px] z-30 -mx-4 mt-8 border-b border-stone-200 bg-stone-50/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1" role="tablist">
-            {(Object.keys(CATEGORY_LABELS) as Filter[]).map((key) => (
+            {(Object.keys(CATEGORY_LABELS) as Filter[]).filter((key) => key === "all" || counts[key] > 0).map((key) => (
               <button
                 key={key}
                 role="tab"
@@ -173,7 +174,7 @@ export function Menu({ onOpen }: { onOpen: (item: MenuItem) => void }) {
       ) : (
         <div className={`mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${ready ? "" : "opacity-80"}`}>
           {visible.map((item) => (
-            <ProductCard key={item.id} item={item} inCart={cart[item.id] ?? 0} onOpen={() => onOpen(item)} onAdd={() => addToCart(item.id)} />
+            <ProductCard key={item.id} item={item} inCart={cart[item.id] ?? 0} onOpen={() => onOpen(item)} onAdd={(n) => addToCart(item.id, n)} />
           ))}
         </div>
       )}
@@ -181,14 +182,23 @@ export function Menu({ onOpen }: { onOpen: (item: MenuItem) => void }) {
   );
 }
 
-function ProductCard({ item, inCart, onOpen, onAdd }: { item: MenuItem; inCart: number; onOpen: () => void; onAdd: () => void }) {
+function ProductCard({ item, inCart, onOpen, onAdd }: { item: MenuItem; inCart: number; onOpen: () => void; onAdd: (qty: number) => void }) {
   const soldOut = item.stock <= 0;
-  const maxed = inCart >= item.stock;
+  const left = Math.max(0, item.stock - inCart);
+  const maxed = left <= 0;
+  const [qty, setQty] = useState(1);
+  const [added, setAdded] = useState(false);
+  const n = Math.min(qty, Math.max(1, left));
   return (
     <article className={`group flex flex-col overflow-hidden rounded-3xl bg-white ring-1 ring-stone-200 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-stone-900/5 ${soldOut ? "opacity-75" : ""}`}>
-      <button onClick={onOpen} className="relative aspect-[4/3] overflow-hidden" aria-label={`View photo of ${item.name}`}>
+      <button onClick={onOpen} className="relative aspect-[4/3] overflow-hidden" aria-label={`View ${item.name}`}>
         <ProductImage src={item.image_url} alt={item.name} category={item.category} className={`h-full w-full transition duration-500 group-hover:scale-105 ${soldOut ? "grayscale" : ""}`} />
         <StockBadge stock={item.stock} className="absolute left-3 top-3 shadow" />
+        {item.free_delivery && (
+          <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-xs font-bold text-stone-900 shadow">
+            <Truck className="h-3.5 w-3.5" /> Free delivery
+          </span>
+        )}
         <span className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-stone-900/70 px-2.5 py-1 text-xs font-medium text-white opacity-0 backdrop-blur transition group-hover:opacity-100">
           <Eye className="h-3.5 w-3.5" /> View
         </span>
@@ -197,20 +207,30 @@ function ProductCard({ item, inCart, onOpen, onAdd }: { item: MenuItem; inCart: 
         <p className="text-xs font-semibold uppercase tracking-wider text-stone-400">{item.unit}</p>
         <h3 className="mt-1 font-serif text-lg font-semibold leading-snug text-stone-900">{item.name}</h3>
         <p className="mt-2 line-clamp-2 flex-1 text-sm leading-relaxed text-stone-600">{item.description}</p>
-        <div className="mt-4 flex items-center justify-between">
+        <div className="mt-4 flex items-center justify-between gap-2">
           <span className="text-lg font-bold text-stone-900">{cedis(item.price)}</span>
-          <button
-            onClick={onAdd}
-            disabled={soldOut || maxed}
-            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-600"
-          >
-            {soldOut ? "Sold Out" : maxed ? "Max added" : (
-              <>
-                <Plus className="h-4 w-4" /> Add{inCart > 0 ? ` (${inCart})` : ""}
-              </>
-            )}
-          </button>
+          {!soldOut && !maxed && <QtyStepper value={n} max={left} onChange={setQty} />}
         </div>
+        <button
+          onClick={() => {
+            onAdd(n);
+            setQty(1);
+            setAdded(true);
+            window.setTimeout(() => setAdded(false), 1500);
+          }}
+          disabled={soldOut || maxed}
+          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-600"
+        >
+          {soldOut ? "Sold Out" : maxed ? `All ${item.stock} in your order` : added ? (
+            <>
+              <Check className="h-4 w-4" /> Added{inCart > 0 ? ` (${inCart} in order)` : ""}
+            </>
+          ) : (
+            <>
+              <Plus className="h-4 w-4" /> {item.category === "packages" ? "Choose package" : "Add to order"}{n > 1 ? ` • ${cedis(item.price * n)}` : ""}
+            </>
+          )}
+        </button>
       </div>
     </article>
   );
@@ -221,7 +241,10 @@ export function Lightbox({ item, onClose }: { item: MenuItem; onClose: () => voi
   const { items, addToCart, cart } = useRamis();
   const live = items.find((i) => i.id === item.id) ?? item;
   const inCart = cart[live.id] ?? 0;
-  const disabled = live.stock <= 0 || inCart >= live.stock;
+  const left = Math.max(0, live.stock - inCart);
+  const disabled = left <= 0;
+  const [qty, setQty] = useState(1);
+  const n = Math.min(qty, Math.max(1, left));
   return (
     <Modal onClose={onClose} label={`${live.name} photo`} wide>
       <div className="grid md:grid-cols-[1.4fr_1fr]">
@@ -243,14 +266,25 @@ export function Lightbox({ item, onClose }: { item: MenuItem; onClose: () => voi
               Photo: Wikimedia Commons (author &amp; license)
             </a>
           )}
-          <p className="mt-6 font-serif text-3xl font-semibold">{cedis(live.price)}</p>
+          {live.free_delivery && (
+            <p className="mt-4 inline-flex w-fit items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+              <Truck className="h-3.5 w-3.5" /> Free delivery on any order with this package
+            </p>
+          )}
+          <div className="mt-6 flex items-center justify-between gap-3">
+            <p className="font-serif text-3xl font-semibold">{cedis(live.price)}</p>
+            {!disabled && <QtyStepper value={n} max={left} onChange={setQty} size="lg" />}
+          </div>
           <button
-            onClick={() => addToCart(live.id)}
+            onClick={() => {
+              addToCart(live.id, n);
+              setQty(1);
+            }}
             disabled={disabled}
             className="mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-emerald-700 px-6 py-3.5 font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-600"
           >
             <ShoppingBag className="h-5 w-5" />
-            {live.stock <= 0 ? "Sold Out" : inCart >= live.stock ? "All available stock added" : `Add to Order${inCart ? ` (${inCart} in cart)` : ""}`}
+            {live.stock <= 0 ? "Sold Out" : disabled ? "All available stock added" : `Add ${n} to order • ${cedis(live.price * n)}${inCart ? ` (${inCart} in cart)` : ""}`}
           </button>
         </div>
       </div>
@@ -263,10 +297,11 @@ export function InfoStrip() {
   const minFee = Math.min(...DELIVERY_ZONES.filter((z) => z.fee > 0).map((z) => z.fee));
   return (
     <section className="border-y border-stone-200 bg-white">
-      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:grid-cols-3 sm:px-6 lg:px-8">
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">
         {[
           { Icon: Truck, title: `Tamale delivery from GH₵ ${minFee}`, body: "Central, Kalpohin, Choggu, Lamashegu, UDS Dungu & more. Or pick up free." },
           { Icon: ShieldCheck, title: "MoMo, card or pay on delivery", body: "MTN MoMo, Telecel Cash, AT Money and cards, or cash at the door." },
+          { Icon: Gift, title: "Free delivery on weekly & monthly plans", body: "Juice and fruit plans come to your door at no extra cost." },
           { Icon: Leaf, title: "Pressed & cooked every morning", body: "No concentrates, no reheated food. When it's gone, it's gone." },
         ].map(({ Icon, title, body }) => (
           <div key={title} className="flex gap-4">
@@ -279,6 +314,94 @@ export function InfoStrip() {
             </div>
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/** Weekly / monthly plans and mixed packs ("Subscribe for perks"). */
+export function Packages({ onOpen }: { onOpen: (item: MenuItem) => void }) {
+  const { items, cart, addToCart } = useRamis();
+  const packs = items.filter((i) => i.is_active && i.category === "packages");
+  if (!packs.length) return null;
+  return (
+    <section id="packages" className="scroll-mt-20 bg-emerald-900 text-emerald-50">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <div className="grid gap-8 lg:grid-cols-[1fr_2fr] lg:items-start">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-widest text-amber-300">Packages &amp; plans</p>
+            <h2 className="mt-1 font-serif text-3xl font-semibold tracking-tight text-white sm:text-4xl">Subscribe for juicy perks</h2>
+            <p className="mt-3 leading-relaxed text-emerald-100/80">
+              Pay once for the week or the month and we bring fresh juice or a cut fruit bowl to your home, office or hostel every weekday.
+            </p>
+            <ul className="mt-5 space-y-2 text-sm">
+              {[
+                { Icon: Truck, t: "Free delivery anywhere we deliver in Tamale" },
+                { Icon: Repeat, t: "Pick your flavours and delivery days in the order note" },
+                { Icon: CalendarDays, t: "We call to confirm your schedule before the first drop" },
+              ].map(({ Icon, t }) => (
+                <li key={t} className="flex items-start gap-2.5"><Icon className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /> {t}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {packs.map((p) => {
+              const inCart = cart[p.id] ?? 0;
+              const full = p.stock - inCart <= 0;
+              return (
+                <article key={p.id} className="flex flex-col rounded-3xl bg-white/5 p-5 ring-1 ring-white/10">
+                  <button onClick={() => onOpen(p)} className="text-left">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-amber-300">{p.unit}</p>
+                    <h3 className="mt-1 font-serif text-xl font-semibold text-white hover:underline">{p.name}</h3>
+                  </button>
+                  <p className="mt-2 line-clamp-3 flex-1 text-sm text-emerald-100/80">{p.description}</p>
+                  <div className="mt-4 flex items-end justify-between gap-3">
+                    <div>
+                      <p className="font-serif text-2xl font-semibold text-white">{cedis(p.price)}</p>
+                      {p.free_delivery && <p className="text-xs font-semibold text-amber-300">Free delivery</p>}
+                    </div>
+                    <button
+                      onClick={() => addToCart(p.id)}
+                      disabled={full}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-4 py-2.5 text-sm font-bold text-stone-900 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/60"
+                    >
+                      {p.stock <= 0 ? "Sold out" : full ? "In your order" : inCart ? <><Check className="h-4 w-4" /> Added ({inCart})</> : "Choose package"}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/** Catering / events enquiry ("Contact us for events"). */
+export function EventsCta() {
+  const phone = SITE.phones[0];
+  const text = encodeURIComponent("Hello Rami's, I'd like a quote for an event. Date: … Number of guests: … Location in Tamale: …");
+  return (
+    <section id="events" className="scroll-mt-20 mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+      <div className="grid items-center gap-6 rounded-[2rem] bg-amber-100 p-8 ring-1 ring-amber-200 sm:p-10 md:grid-cols-[1.5fr_1fr]">
+        <div>
+          <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest text-amber-800"><PartyPopper className="h-4 w-4" /> Events &amp; catering</p>
+          <h2 className="mt-2 font-serif text-3xl font-semibold tracking-tight text-stone-900">Weddings, naming ceremonies, office lunches</h2>
+          <p className="mt-3 max-w-xl text-stone-700">
+            Party trays of fried rice and chicken, sobolo and fresh juice by the crate, and cut fruit platters for your guests. Tell us the date and how many people, and we&apos;ll send a quote.
+          </p>
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row md:flex-col">
+          <a href={`${whatsappLink(phone)}?text=${text}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-700 px-6 py-3 font-semibold text-white hover:bg-emerald-800">
+            <MessageCircle className="h-4 w-4" /> WhatsApp for a quote
+          </a>
+          <a href={telLink(phone)} className="inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 font-semibold text-stone-900 ring-1 ring-stone-400 hover:bg-white/60">
+            <Phone className="h-4 w-4" /> Call {prettyPhone(phone)}
+          </a>
+        </div>
       </div>
     </section>
   );

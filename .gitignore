@@ -7,14 +7,3 @@ out
 *.tsbuildinfo
 next-env.d.ts
 .vercel
-
-node_modules/
-/.next/
-/out/
-/build
-.env
-.env.local
-.env*.local
-.vercel
-*.tsbuildinfo
-next-env.d.ts

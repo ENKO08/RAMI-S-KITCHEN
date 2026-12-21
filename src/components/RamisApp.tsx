@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BadgeCheck, ShoppingBag } from "lucide-react";
+import { BadgeCheck, Menu as MenuIcon, ShoppingBag, X } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { timeAgo } from "@/lib/format";
 import type { MenuItem, Order } from "@/lib/types";
-import { Hero, InfoStrip, Lightbox, Menu } from "./Storefront";
+import { EventsCta, Hero, InfoStrip, Lightbox, Menu, Packages } from "./Storefront";
 import { CartDrawer, FeedbackModal } from "./Checkout";
 import { Stars, inputCls } from "./ui";
 import logo from "@/assets/logo.png";
@@ -13,11 +13,20 @@ import InstallApp from "./InstallApp";
 import ThemeToggle from "./ThemeToggle";
 import SiteFooter from "./SiteFooter";
 
+const NAV = [
+  { href: "#menu", label: "Shop" },
+  { href: "#packages", label: "Plans" },
+  { href: "/orders", label: "Track order" },
+  { href: "/about", label: "About" },
+  { href: "#contact", label: "Contact" },
+];
+
 export default function RamisApp() {
   const { cart } = useRamis();
   const [cartOpen, setCartOpen] = useState(false);
   const [lightbox, setLightbox] = useState<MenuItem | null>(null);
   const [placed, setPlaced] = useState<Order | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
   const count = Object.values(cart).reduce((a, b) => a + b, 0);
 
   return (
@@ -34,10 +43,22 @@ export default function RamisApp() {
               Tamale, Ghana
             </span>
           </a>
-          <div className="flex items-center gap-2">
-            <a href="/about" className="rounded-full px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-200/60">
-              About
-            </a>
+          <div className="flex items-center gap-1 sm:gap-2">
+            <nav className="hidden items-center lg:flex" aria-label="Main">
+              {NAV.map((n) => (
+                <a key={n.href} href={n.href} className="rounded-full px-3 py-2 text-sm font-medium text-stone-600 hover:bg-stone-200/60">
+                  {n.label}
+                </a>
+              ))}
+            </nav>
+            <button
+              onClick={() => setNavOpen((o) => !o)}
+              className="rounded-full p-2 text-stone-700 hover:bg-stone-200/60 lg:hidden"
+              aria-label={navOpen ? "Close menu" : "Open menu"}
+              aria-expanded={navOpen}
+            >
+              {navOpen ? <X className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
+            </button>
             <ThemeToggle />
             <button
                 onClick={() => setCartOpen(true)}
@@ -53,12 +74,23 @@ export default function RamisApp() {
               </button>
           </div>
         </div>
+        {navOpen && (
+          <nav className="animate-pop-in border-t border-stone-200 bg-stone-50 px-4 py-2 lg:hidden" aria-label="Main">
+            {NAV.map((n) => (
+              <a key={n.href} href={n.href} onClick={() => setNavOpen(false)} className="block rounded-xl px-3 py-3 font-medium text-stone-700 hover:bg-stone-200/60">
+                {n.label}
+              </a>
+            ))}
+          </nav>
+        )}
       </header>
 
       <main>
         <Hero />
         <InfoStrip />
+        <Packages onOpen={setLightbox} />
         <Menu onOpen={setLightbox} />
+        <EventsCta />
         <Reviews />
       </main>
 

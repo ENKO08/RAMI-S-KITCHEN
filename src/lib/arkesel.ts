@@ -123,6 +123,8 @@ interface OrderLike {
   payment_method: string;
   payment_status: string;
   items: { name: string; qty: number }[];
+  coupon_code?: string | null;
+  notes?: string;
 }
 
 const ref = (id: string) => id.replace(/-/g, "").slice(-6).toUpperCase();
@@ -135,7 +137,7 @@ export function newOrderMessage(o: OrderLike): string {
         ? "PAID online"
         : "Online - awaiting payment"
       : "Pay on delivery";
-  return `RAMI'S NEW ORDER #${ref(o.id)}\n${o.customer_name} (${o.customer_phone})\n${lines}\nTotal GHS ${o.total} - ${pay}\n${o.zone_label}: ${o.landmark || "-"}`;
+  return `RAMI'S NEW ORDER #${ref(o.id)}\n${o.customer_name} (${o.customer_phone})\n${lines}\nTotal GHS ${o.total} - ${pay}\n${o.zone_label}: ${o.landmark || "-"}${o.coupon_code ? `\nCoupon ${o.coupon_code}` : ""}${o.notes ? `\nNote: ${o.notes}` : ""}`;
 }
 
 export function outForDeliveryMessage(o: Pick<OrderLike, "id" | "customer_name" | "total" | "payment_status">): string {

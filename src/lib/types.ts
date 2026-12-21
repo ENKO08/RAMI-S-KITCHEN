@@ -1,4 +1,5 @@
-export type Category = "dishes" | "juices" | "fruits";
+/** packages: weekly / monthly plans and mixed packs (free delivery when free_delivery is set). */
+export type Category = "dishes" | "juices" | "fruits" | "packages";
 
 export interface MenuItem {
   id: string;
@@ -10,6 +11,8 @@ export interface MenuItem {
   stock: number;
   image_url: string;
   is_active: boolean;
+  /** Orders containing this item get free delivery (used for weekly / monthly plans). */
+  free_delivery?: boolean;
   created_at?: string;
 }
 
@@ -40,6 +43,40 @@ export interface Order {
   payment_status: PaymentStatus;
   payment_reference: string | null;
   status: OrderStatus;
+  /** Coupon discount taken off the subtotal (0 when no coupon). */
+  discount?: number;
+  coupon_code?: string | null;
+  /** Customer note, e.g. preferred delivery days for a weekly plan. */
+  notes?: string;
+  created_at: string;
+}
+
+export interface Coupon {
+  code: string;
+  kind: "percent" | "amount";
+  /** Percent off (1–100) or cedis off. */
+  value: number;
+  min_subtotal: number;
+  active: boolean;
+  /** ISO date-time, or null for no expiry. */
+  expires_at: string | null;
+  /** null = unlimited */
+  max_uses: number | null;
+  uses: number;
+  created_at?: string;
+}
+
+/** What a customer sees when tracking an order (no other customers' details). */
+export interface TrackedOrder {
+  id: string;
+  status: OrderStatus;
+  payment_method: PaymentMethod;
+  payment_status: PaymentStatus;
+  items: OrderLine[];
+  zone_label: string;
+  delivery_fee: number;
+  discount: number;
+  total: number;
   created_at: string;
 }
 

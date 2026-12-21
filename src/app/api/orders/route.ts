@@ -10,9 +10,12 @@
  *    /api/orders/confirm (called by the app after payment) or /api/paystack/webhook (called by
  *    Paystack itself), whichever arrives first; only then does Rami's get the SMS. Unpaid orders
  *    release their stock after 30 minutes.
+ *
+ *  - Optional coupon_code and notes. place_order() checks the coupon and waives delivery when any
+ *    item has free_delivery (weekly / monthly plans), so the client can never set its own price.
  */
 import { toGhanaMsisdn } from "@/lib/format";
-import { notifyOwnerOfOrder, paystackEmailFor } from "@/lib/orders";
+import { markOrderPaid, notifyOwnerOfOrder, paystackEmailFor } from "@/lib/orders";
 import { DELIVERY_ZONES } from "@/lib/seed";
 import { getServiceClient, json } from "@/lib/server";
 import type { Order, PaymentRequest } from "@/lib/types";
@@ -27,6 +30,8 @@ interface Body {
   landmark?: string;
   items?: { item_id: string; qty: number }[];
   payment_method?: "online" | "on_delivery";
+  coupon_code?: string;
+  notes?: string;
 }
 
 export async function POST(req: Request) {
@@ -39,6 +44,8 @@ export async function POST(req: Request) {
   const msisdn = toGhanaMsisdn(phone);
   const zone = DELIVERY_ZONES.find((z) => z.id === b.zone_id);
   const landmark = (b.landmark || "").trim().slice(0, 240);
+  const notes = (b.notes || "").trim().slice(0, 300);
+  const coupon_code = (b.coupon_code || "").trim().toUpperCase().replace(/\s+/g, "").slice(0, 24) || null;
   const items = (b.items || []).filter((l) => typeof l.item_id === "string" && Number.isInteger(l.qty) && l.qty > 0 && l.qty <= 50);
 
   if (!name) return json({ error: "Please enter your name" }, 400);
@@ -63,6 +70,8 @@ export async function POST(req: Request) {
       zone_label: zone.label,
       delivery_fee: zone.fee,
       landmark,
+      notes,
+      coupon_code,
       items,
       payment_method: b.payment_method,
       payment_status: "pending",
@@ -72,9 +81,18 @@ export async function POST(req: Request) {
 
   if (error) {
     const m = error.message.match(/OUT_OF_STOCK:(.+)/);
+    const coupon = error.message.match(/COUPON_INVALID:(.+)/);
+    if (coupon) return json({ error: coupon[1], coupon_error: true }, 409);
     return json({ error: m ? `Sorry, ${m[1]} just sold out or has fewer left. Please update your cart.` : error.message }, 409);
   }
   const placed = order as Order;
+
+  // A coupon covered the whole order: nothing to collect online, so confirm it straight away.
+  if (online && Number(placed.total) <= 0) {
+    const r = await markOrderPaid(db, placed.id, "COUPON", 0);
+    if (!r.ok) return json({ error: r.error }, r.status);
+    return json({ order: r.order, payment: null });
+  }
 
   if (online) {
     const payment: PaymentRequest = { order_id: placed.id, amount: Number(placed.total), currency: "GHS", email: paystackEmailFor(msisdn) };

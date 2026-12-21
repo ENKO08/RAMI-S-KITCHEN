@@ -1,4 +1,4 @@
-import type { DeliveryZone, MenuItem, Review } from "./types";
+import type { Coupon, DeliveryZone, MenuItem, Review } from "./types";
 
 /**
  * Product photos from Wikimedia Commons (freely licensed). Special:FilePath serves a resized copy;
@@ -125,6 +125,57 @@ export const SEED_ITEMS: MenuItem[] = [
     image_url: commons("Granny smith closeup.jpg"),
     is_active: true,
   },
+  {
+    id: "pack-weekly-juice",
+    name: "Weekly Juice Plan (5 bottles)",
+    category: "packages",
+    description:
+      "One chilled 500 ml bottle delivered every weekday, Monday to Friday. Mix sobolo, pineapple mint and mango; tell us your flavours in the order note. Free delivery.",
+    price: 90,
+    unit: "per week • 5 × 500 ml",
+    stock: 20,
+    image_url: commons("Zobo (hibiscus drink or hibiscus tea).jpg"),
+    is_active: true,
+    free_delivery: true,
+  },
+  {
+    id: "pack-monthly-juice",
+    name: "Monthly Juice Plan (20 bottles)",
+    category: "packages",
+    description:
+      "A month of fresh juice: 20 chilled 500 ml bottles, one every weekday for four weeks. Best value per bottle. Free delivery.",
+    price: 320,
+    unit: "per month • 20 × 500 ml",
+    stock: 15,
+    image_url: commons("Fresh-mango-smoothie 01.jpg"),
+    is_active: true,
+    free_delivery: true,
+  },
+  {
+    id: "pack-weekly-fruit",
+    name: "Weekly Fruit Bowl Plan (5 bowls)",
+    category: "packages",
+    description:
+      "A freshly cut seasonal fruit bowl (pineapple, mango, watermelon, apple) delivered every weekday for a week. Free delivery.",
+    price: 110,
+    unit: "per week • 5 bowls",
+    stock: 15,
+    image_url: commons("Pineapple fruit 2.jpg"),
+    is_active: true,
+    free_delivery: true,
+  },
+  {
+    id: "pack-mixed-party",
+    name: "Mixed Party Pack",
+    category: "packages",
+    description:
+      "For birthdays, meetings and get-togethers: 10 assorted 500 ml juices (sobolo, pineapple mint, mango) plus 2 whole sweet pineapples.",
+    price: 220,
+    unit: "10 juices + 2 pineapples",
+    stock: 10,
+    image_url: commons("Preparing pineapple juice in Abidjan in Côte d'Ivoire (1).jpg"),
+    is_active: true,
+  },
 ];
 
 export const SEED_REVIEWS: Review[] = [
@@ -174,6 +225,28 @@ export const CATEGORY_LABELS: Record<"all" | MenuItem["category"], string> = {
   dishes: "Ghanaian Dishes",
   juices: "Fresh Fruit Juices",
   fruits: "Fresh Fruits",
+  packages: "Packages & Plans",
 };
+
+/** Example coupon for the offline preview (live coupons are managed in Admin → Coupons). */
+export const SEED_COUPONS: Coupon[] = [
+  { code: "WELCOME10", kind: "percent", value: 10, min_subtotal: 50, active: true, expires_at: null, max_uses: null, uses: 0 },
+];
+
+/** Discount a coupon gives on a subtotal, or an error explaining why it can't be used. */
+export function couponDiscount(c: Coupon | undefined | null, subtotal: number): { discount: number } | { error: string } {
+  if (!c || !c.active) return { error: "That coupon code isn't valid." };
+  if (c.expires_at && new Date(c.expires_at).getTime() < Date.now()) return { error: "That coupon has expired." };
+  if (c.max_uses != null && c.uses >= c.max_uses) return { error: "That coupon has been fully used." };
+  if (subtotal < c.min_subtotal) return { error: `This coupon needs an order of at least GH₵ ${c.min_subtotal}.` };
+  const raw = c.kind === "percent" ? (subtotal * Math.min(100, c.value)) / 100 : c.value;
+  return { discount: Math.round(Math.min(subtotal, raw) * 100) / 100 };
+}
+
+export const normalizeCode = (code: string) => code.trim().toUpperCase().replace(/\s+/g, "");
+
+/** Delivery fee for a zone, waived when any item in the order has free delivery. */
+export const deliveryFeeFor = (zone: DeliveryZone, items: Pick<MenuItem, "free_delivery">[]) =>
+  items.some((i) => i.free_delivery) ? 0 : zone.fee;
 
 export const LOW_STOCK_THRESHOLD = 5;

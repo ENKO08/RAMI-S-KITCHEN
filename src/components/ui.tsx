@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Apple, Citrus, UtensilsCrossed, X } from "lucide-react";
+import { Apple, Citrus, Gift, Minus, Plus, UtensilsCrossed, X } from "lucide-react";
 import { LOW_STOCK_THRESHOLD } from "@/lib/seed";
 import type { Category } from "@/lib/types";
 
@@ -9,13 +9,14 @@ const FALLBACK: Record<Category, { bg: string; Icon: typeof Apple }> = {
   dishes: { bg: "from-amber-200 via-orange-200 to-red-200", Icon: UtensilsCrossed },
   juices: { bg: "from-rose-200 via-amber-100 to-emerald-200", Icon: Citrus },
   fruits: { bg: "from-lime-200 via-amber-100 to-emerald-200", Icon: Apple },
+  packages: { bg: "from-amber-200 via-rose-100 to-emerald-200", Icon: Gift },
 };
 
 /** Product photo with a branded fallback if the URL is empty or fails to load. */
 export function ProductImage({ src, alt, category, className = "" }: { src: string; alt: string; category: Category; className?: string }) {
   const [failed, setFailed] = useState(false);
   const ref = useRef<HTMLImageElement>(null);
-  const fb = FALLBACK[category];
+  const fb = FALLBACK[category] ?? FALLBACK.fruits;
   useEffect(() => setFailed(false), [src]);
   // Catch images that failed before React hydrated (onError would never fire for them).
   useEffect(() => {
@@ -104,3 +105,19 @@ export function Stars({ value, size = "h-4 w-4", onChange }: { value: number; si
 
 export const inputCls =
   "w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20";
+
+/** − qty + stepper used on product cards and the product view. */
+export function QtyStepper({ value, max, onChange, size = "sm" }: { value: number; max: number; onChange: (v: number) => void; size?: "sm" | "lg" }) {
+  const pad = size === "lg" ? "p-2.5" : "p-1.5";
+  return (
+    <div className="flex items-center rounded-full bg-white ring-1 ring-stone-300" role="group" aria-label="Quantity">
+      <button type="button" onClick={() => onChange(Math.max(1, value - 1))} disabled={value <= 1} className={`${pad} text-stone-700 hover:text-stone-900 disabled:text-stone-300`} aria-label="Decrease quantity">
+        <Minus className="h-4 w-4" />
+      </button>
+      <span className={`${size === "lg" ? "w-9 text-base" : "w-6 text-sm"} text-center font-semibold tabular-nums`} aria-live="polite">{value}</span>
+      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} className={`${pad} text-stone-700 hover:text-stone-900 disabled:text-stone-300`} aria-label="Increase quantity">
+        <Plus className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}

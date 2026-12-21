@@ -60,7 +60,7 @@ export default function StockPanel() {
               </div>
               <div className="min-w-0 flex-1">
                 <button onClick={() => setEditing(item)} className="text-left font-semibold hover:underline">{item.name}</button>
-                <p className="text-xs text-stone-500">{CATEGORY_LABELS[item.category]} • {item.unit} • {cedis(item.price)}</p>
+                <p className="text-xs text-stone-500">{CATEGORY_LABELS[item.category]} • {item.unit} • {cedis(item.price)}{item.free_delivery ? " • Free delivery" : ""}</p>
                 <StockBadge stock={item.stock} className="mt-1.5" />
               </div>
               <div className="flex items-center gap-3">
@@ -113,6 +113,7 @@ function ItemModal({ item, onClose }: { item: MenuItem | null; onClose: () => vo
     stock: item ? String(item.stock) : "10",
     image_url: item?.image_url ?? "",
     is_active: item?.is_active ?? true,
+    free_delivery: item?.free_delivery ?? false,
   });
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,6 +145,7 @@ function ItemModal({ item, onClose }: { item: MenuItem | null; onClose: () => vo
               stock,
               image_url: form.image_url.trim(),
               is_active: form.is_active,
+              free_delivery: form.free_delivery,
             });
             if (file) await uploadPhoto(id, file);
             onClose();
@@ -161,6 +163,7 @@ function ItemModal({ item, onClose }: { item: MenuItem | null; onClose: () => vo
             <option value="dishes">Ghanaian Dishes</option>
             <option value="juices">Fresh Fruit Juices</option>
             <option value="fruits">Fresh Fruits</option>
+            <option value="packages">Packages &amp; Plans</option>
           </select>
           <input className={inputCls} placeholder="Portion / unit (e.g. 500 ml)" value={form.unit} onChange={set("unit")} />
           <input className={inputCls} placeholder="Price (GH₵)" inputMode="decimal" value={form.price} onChange={set("price")} />
@@ -173,6 +176,10 @@ function ItemModal({ item, onClose }: { item: MenuItem | null; onClose: () => vo
           <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
         <input className={inputCls} placeholder="…or paste an image URL" value={form.image_url.startsWith("data:") ? "(uploaded photo)" : form.image_url} onChange={set("image_url")} disabled={form.image_url.startsWith("data:")} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-emerald-700" checked={form.free_delivery} onChange={(e) => setForm((f) => ({ ...f, free_delivery: e.target.checked }))} />
+          Free delivery on any order with this item (for weekly / monthly plans)
+        </label>
         {item && (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="accent-emerald-700" checked={form.is_active} onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))} />

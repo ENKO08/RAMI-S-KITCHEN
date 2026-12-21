@@ -130,10 +130,13 @@ function OrderCard({ order: o }: { order: Order }) {
         <span><strong>{o.zone_label}</strong>{o.landmark ? ` — ${o.landmark}` : ""}</span>
       </p>
 
+      {o.notes && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>Note:</strong> {o.notes}</p>}
+
       <ul className="mt-3 space-y-1 rounded-2xl bg-stone-50 p-3 text-sm">
         {o.items.map((l) => (
           <li key={l.item_id} className="flex justify-between"><span>{l.qty} × {l.name}</span><span className="text-stone-600">{cedis(l.price * l.qty)}</span></li>
         ))}
+        {!!o.discount && <li className="flex justify-between text-emerald-700"><span>Coupon {o.coupon_code}</span><span>− {cedis(o.discount)}</span></li>}
         <li className="flex justify-between text-stone-500"><span>Delivery</span><span>{o.delivery_fee ? cedis(o.delivery_fee) : "Free"}</span></li>
         <li className="flex justify-between border-t border-stone-200 pt-1 font-bold"><span>Total</span><span>{cedis(o.total)}</span></li>
       </ul>

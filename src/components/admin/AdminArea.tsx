@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Database, KeyRound, Loader2, Lock, MessageSquare, Package, ShieldCheck, Truck } from "lucide-react";
+import { Database, KeyRound, Loader2, Lock, MessageSquare, Package, ShieldCheck, Tag, Truck } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { inputCls } from "../ui";
 import StockPanel from "./StockPanel";
 import OrdersPanel from "./OrdersPanel";
 import SmsPanel from "./SmsPanel";
 import SetupPanel from "./SetupPanel";
+import CouponsPanel from "./CouponsPanel";
 import logo from "@/assets/logo.png";
 
-type Tab = "stock" | "orders" | "sms" | "setup";
+type Tab = "stock" | "orders" | "coupons" | "sms" | "setup";
 
 export default function AdminArea() {
   const { isAdmin } = useRamis();
@@ -95,6 +96,7 @@ function AdminConsole() {
   const tabs: { id: Tab; label: string; Icon: typeof Package; badge?: number }[] = [
     { id: "orders", label: "Orders Inbox", Icon: Truck, badge: open },
     { id: "stock", label: "Stock & Photos", Icon: Package, badge: low },
+    { id: "coupons", label: "Coupons", Icon: Tag },
     { id: "sms", label: "SMS Alerts", Icon: MessageSquare },
     { id: "setup", label: "Supabase & Vercel", Icon: Database },
   ];
@@ -134,6 +136,7 @@ function AdminConsole() {
       <div className="mt-6">
         {tab === "orders" && <OrdersPanel />}
         {tab === "stock" && <StockPanel />}
+        {tab === "coupons" && <CouponsPanel />}
         {tab === "sms" && <SmsPanel />}
         {tab === "setup" && <SetupPanel />}
       </div>

@@ -41,10 +41,10 @@ export default function PrivacyPage() {
           <section>
             <h2>What we collect</h2>
             <ul>
-              <li><strong>Order details:</strong> your name, phone number, delivery zone, the landmark or house number you type, the items you order and the order total.</li>
+              <li><strong>Order details:</strong> your name, phone number, delivery zone, the landmark or house number you type, any order note you add, the items you order, any coupon code you use and the order total.</li>
               <li><strong>Payment details:</strong> if you pay online, Paystack processes your MoMo or card payment. We receive only the payment reference, amount, payment method type and whether it succeeded. We never see or store your card number or MoMo PIN.</li>
               <li><strong>Reviews:</strong> the name, area, star rating and comment you choose to post. Reviews are public.</li>
-              <li><strong>On your device:</strong> the app and website keep your cart and, in the mobile app, the details you last used at checkout, so you don&apos;t have to type them again. This stays on your phone or browser.</li>
+              <li><strong>On your device:</strong> the app and website keep your cart and, in the mobile app, the details you last used at checkout, so you don&apos;t have to type them again. The website also remembers the orders you placed on that browser so you can track them. This stays on your phone or browser.</li>
               <li><strong>Technical data:</strong> our hosting providers keep standard server logs (such as IP address and time of request) for security and to keep the service running.</li>
             </ul>
             <p className="mt-3">We do not use advertising trackers, we do not collect your GPS location, and you do not need an account to order.</p>

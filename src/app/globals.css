@@ -35,49 +35,118 @@ body { @apply bg-stone-50 text-stone-900 antialiased font-sans; }
    phone/computer setting until the visitor picks one. Rather than adding
    dark: variants to every component, the light-theme utilities used across
    the app are re-pointed here, so new screens get dark mode for free.
-   Areas that are already dark (hero, footer, code blocks) are untouched.
+
+   The palette is a warm "night kitchen" charcoal with a faint emerald and
+   amber glow from the brand colours, in clear layers so cards, bands,
+   the hero and the footer each read as their own surface:
+     page  <  band (full-width sections)  <  surface (cards, sheets)  <  raised
    =================================================================== */
-html.dark { color-scheme: dark; }
-html.dark body { background-color: #0c0a09; color: #f5f5f4; }
+html.dark {
+  color-scheme: dark;
+  --dk-deep: #0a0907;      /* footer, code blocks */
+  --dk-page: #110f0d;      /* page background */
+  --dk-sunken: #0d0b0a;    /* inputs inside cards */
+  --dk-band: #17140f;      /* full-width white sections */
+  --dk-surface: #1f1b17;   /* cards, modals, sheets */
+  --dk-raised: #2a2520;    /* chips, inner panels */
+  --dk-raised-2: #36302a;  /* hover on raised, tracks */
+  --dk-line: #3a332c;
+  --dk-line-soft: #2b2621;
+  background-color: var(--dk-page);
+}
+html.dark body {
+  color: #f5f5f4;
+  background-color: var(--dk-page);
+  background-image:
+    radial-gradient(900px 520px at 0% 0%, rgb(16 185 129 / 0.07), transparent 65%),
+    radial-gradient(800px 480px at 100% 0%, rgb(245 158 11 / 0.06), transparent 65%),
+    radial-gradient(900px 600px at 50% 100%, rgb(220 38 38 / 0.035), transparent 70%);
+  background-attachment: fixed;
+}
 
 /* Surfaces */
-.dark :is(.bg-white, .bg-white\/90, .bg-white\/95, .hover\:bg-white:hover) { background-color: #1c1917; }
-.dark .bg-white\/90 { background-color: rgb(28 25 23 / 0.9); }
-.dark .bg-white\/95 { background-color: rgb(28 25 23 / 0.95); }
-.dark :is(.bg-stone-50, .hover\:bg-stone-50:hover) { background-color: #151311; }
-.dark .bg-stone-50\/90 { background-color: rgb(12 10 9 / 0.9); }
-.dark :is(.bg-stone-100, .hover\:bg-stone-100:hover) { background-color: #292524; }
-.dark :is(.bg-stone-200, .hover\:bg-stone-200:hover) { background-color: #3a3532; }
-.dark .bg-stone-200\/70, .dark .hover\:bg-stone-200\/60:hover { background-color: rgb(68 64 60 / 0.6); }
-.dark :is(.bg-stone-300, .disabled\:bg-stone-300:disabled) { background-color: #44403c; }
+.dark .bg-white, .dark .hover\:bg-white:hover { background-color: var(--dk-surface); }
+.dark .bg-white\/90 { background-color: rgb(31 27 23 / 0.9); }
+.dark .bg-white\/95 { background-color: rgb(31 27 23 / 0.92); }
+.dark .bg-stone-50, .dark .hover\:bg-stone-50:hover { background-color: var(--dk-band); }
+.dark .bg-stone-50\/90 { background-color: rgb(17 15 13 / 0.82); }
+.dark .bg-stone-100, .dark .hover\:bg-stone-100:hover { background-color: var(--dk-raised); }
+.dark .bg-stone-200, .dark .hover\:bg-stone-200:hover { background-color: var(--dk-raised-2); }
+.dark .bg-stone-200\/70, .dark .hover\:bg-stone-200\/60:hover { background-color: rgb(68 60 52 / 0.55); }
+.dark .bg-stone-300, .dark .disabled\:bg-stone-300:disabled { background-color: #4a423a; }
+
+/* Full-width white bands (info strip, reviews, about sections) sit just above
+   the page, and the cards inside them lift above the band. */
+.dark section.bg-white { background-color: var(--dk-band); }
+.dark section.bg-white .bg-stone-50 { background-color: var(--dk-surface); }
+.dark section.bg-white .hover\:bg-stone-50:hover { background-color: var(--dk-raised); }
+
+/* Form fields sit slightly sunken inside cards and sheets */
+.dark :is(input, textarea, select).bg-white { background-color: var(--dk-sunken); }
+
+/* Things that must stay light: the footer logo chip and switch knobs */
+.dark footer .bg-white { background-color: #fff; }
+.dark .peer ~ .bg-white { background-color: #f5f5f4; }
+
+/* Dark text stays dark on the bright amber cards and badges */
+.dark .bg-amber-500.text-stone-900, .dark .bg-amber-500 .text-stone-900 { color: #1c1917; }
+.dark .bg-amber-500 .text-emerald-800 { color: #065f46; }
 
 /* Primary dark buttons would vanish on a dark page: make them amber */
 .dark :is(button, a, label).bg-stone-900 { background-color: var(--color-amber-500); color: #1c1917; }
 .dark :is(button, a).bg-stone-900:hover { background-color: var(--color-amber-400); }
 .dark :is(button, a).bg-stone-900 :is(svg, span) { color: inherit; }
 
+/* Hero bands: a deep emerald night instead of the same charcoal as the cards */
+.dark section.bg-stone-900 {
+  background-color: #0c1511;
+  background-image:
+    radial-gradient(700px 400px at 85% 10%, rgb(245 158 11 / 0.12), transparent 70%),
+    radial-gradient(800px 500px at 0% 100%, rgb(16 185 129 / 0.16), transparent 70%),
+    linear-gradient(160deg, #0f1d17 0%, #0c1511 45%, #120f0b 100%);
+  border-bottom: 1px solid rgb(16 185 129 / 0.12);
+}
+/* Footer: the deepest layer, closing the page */
+.dark footer.bg-stone-900 { background-color: var(--dk-deep); border-top: 1px solid var(--dk-line-soft); }
+/* Code blocks in the owner console stay darker than the card around them */
+.dark div.bg-stone-900.ring-stone-800 { background-color: var(--dk-deep); --tw-ring-color: var(--dk-line-soft); }
+
+/* Photo fallbacks and illustrations: deep, rich versions of the pastel gradients */
+.dark .from-amber-200 { --tw-gradient-from: #4a2f10; }
+.dark .from-rose-200 { --tw-gradient-from: #4a1a2a; }
+.dark .from-lime-200 { --tw-gradient-from: #2c3b10; }
+.dark .from-emerald-100 { --tw-gradient-from: #0f3326; }
+.dark .via-orange-200 { --tw-gradient-via: #4a2410; }
+.dark .via-amber-100 { --tw-gradient-via: #3a2c12; }
+.dark .to-red-200 { --tw-gradient-to: #451716; }
+.dark .to-red-100 { --tw-gradient-to: #3a1716; }
+.dark .to-emerald-200 { --tw-gradient-to: #0f3a2a; }
+.dark .text-stone-700\/40 { color: rgb(245 245 244 / 0.3); }
+
 /* Text */
-.dark :is(.text-stone-900, .hover\:text-stone-900:hover) { color: #f5f5f4; }
-.dark :is(.text-stone-800, .hover\:text-stone-800:hover) { color: #e7e5e4; }
+.dark .text-stone-900, .dark .hover\:text-stone-900:hover { color: #f5f5f4; }
+.dark .text-stone-800, .dark .hover\:text-stone-800:hover { color: #e7e5e4; }
 .dark .text-stone-700 { color: #d6d3d1; }
-.dark :is(.text-stone-600, .disabled\:text-stone-600:disabled) { color: #a8a29e; }
+.dark .text-stone-600, .dark .disabled\:text-stone-600:disabled { color: #b3ada7; }
 .dark .text-stone-500 { color: #a8a29e; }
+.dark .text-stone-400 { color: #8f8881; }
 .dark .disabled\:text-stone-300:disabled { color: #57534e; }
 
 /* Lines */
-.dark :is(.ring-stone-200, .ring-stone-300) { --tw-ring-color: #44403c; }
-.dark .hover\:ring-stone-400:hover { --tw-ring-color: #78716c; }
-.dark :is(.border-stone-200, .border-stone-300) { border-color: #3a3532; }
-.dark .divide-stone-100 > :not(:last-child) { border-color: #292524; }
+.dark :is(.ring-stone-200, .ring-stone-300) { --tw-ring-color: var(--dk-line); }
+.dark .hover\:ring-stone-400:hover { --tw-ring-color: #7a7067; }
+.dark :is(.border-stone-200, .border-stone-300) { border-color: var(--dk-line); }
+.dark .divide-stone-100 > :not(:last-child) { border-color: var(--dk-line-soft); }
 
 /* Tinted states */
-.dark :is(.bg-emerald-50, .hover\:bg-emerald-50:hover) { background-color: rgb(4 120 87 / 0.18); }
-.dark .bg-emerald-100 { background-color: rgb(4 120 87 / 0.28); }
+.dark .bg-emerald-50, .dark .hover\:bg-emerald-50:hover { background-color: rgb(16 185 129 / 0.12); }
+.dark .bg-emerald-100 { background-color: rgb(16 185 129 / 0.2); }
+.dark .bg-amber-50 { background-color: rgb(245 158 11 / 0.12); }
 .dark .bg-amber-100 { background-color: rgb(245 158 11 / 0.2); }
-.dark .bg-red-50 { background-color: rgb(220 38 38 / 0.15); }
-.dark .bg-red-100 { background-color: rgb(220 38 38 / 0.25); }
-.dark .bg-sky-100 { background-color: rgb(14 165 233 / 0.22); }
+.dark .bg-red-50 { background-color: rgb(220 38 38 / 0.14); }
+.dark .bg-red-100 { background-color: rgb(220 38 38 / 0.24); }
+.dark .bg-sky-100 { background-color: rgb(14 165 233 / 0.2); }
 .dark :is(.text-emerald-700, .text-emerald-800) { color: #34d399; }
-.dark :is(.text-amber-700, .text-amber-800) { color: #fbbf24; }
+.dark :is(.text-amber-700, .text-amber-800, .text-amber-900) { color: #fbbf24; }
 .dark :is(.text-red-600, .text-red-700) { color: #f87171; }
 .dark .text-sky-800 { color: #7dd3fc; }
