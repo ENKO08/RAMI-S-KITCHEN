@@ -5,7 +5,7 @@ import { BadgeCheck, Menu as MenuIcon, ShoppingBag, X } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { timeAgo } from "@/lib/format";
 import type { MenuItem, Order } from "@/lib/types";
-import { EventsCta, Hero, InfoStrip, Lightbox, Menu, Packages } from "./Storefront";
+import { BrandsTeaser, EventsCta, Hero, InfoStrip, Lightbox, Menu, Packages } from "./Storefront";
 import { CartDrawer, FeedbackModal } from "./Checkout";
 import { Stars, inputCls } from "./ui";
 import logo from "@/assets/logo.png";
@@ -91,6 +91,7 @@ export default function RamisApp() {
         <Packages onOpen={setLightbox} />
         <Menu onOpen={setLightbox} />
         <EventsCta />
+        <BrandsTeaser />
         <Reviews />
       </main>
 

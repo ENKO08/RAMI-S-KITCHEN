@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, CalendarDays, Check, ChefHat, Clock, Eye, Flame, Gift, Leaf, MapPin, MessageCircle, PartyPopper, Phone, Plus, Repeat, Search, ShieldCheck, ShoppingBag, Truck } from "lucide-react";
 import { useRamis } from "@/lib/store";
 import { CATEGORY_LABELS, DELIVERY_ZONES, commonsSourcePage } from "@/lib/seed";
+import { ABOUT } from "@/content/about";
 import { SITE, prettyPhone, telLink, whatsappLink } from "@/lib/site";
 import { cedis } from "@/lib/format";
 import type { Category, MenuItem } from "@/lib/types";
@@ -403,6 +404,33 @@ export function EventsCta() {
           </a>
         </div>
       </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/** Short introduction to the wider business, linking to the About page. */
+export function BrandsTeaser() {
+  return (
+    <section id="brands" className="mx-auto max-w-7xl scroll-mt-20 px-4 pb-14 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold uppercase tracking-widest text-emerald-700">The Rami&apos;s family</p>
+          <h2 className="mt-1 font-serif text-3xl font-semibold tracking-tight text-stone-900 sm:text-4xl">More than a kitchen</h2>
+          <p className="mt-3 leading-relaxed text-stone-600">Groceries, high-fibre bakes, seafood, nutrition advice and compost made from our own fruit waste.</p>
+        </div>
+        <a href="/about#brands" className="inline-flex items-center gap-2 rounded-full bg-stone-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-stone-800">
+          Meet our brands <ArrowRight className="h-4 w-4" />
+        </a>
+      </div>
+      <ul className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {ABOUT.brands.filter((b) => b.name !== "Fingaz").map((b) => (
+          <li key={b.name} className="flex h-32 items-center justify-center rounded-2xl bg-[#fff] p-4 ring-1 ring-stone-200">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={b.logo} alt={b.name} loading="lazy" className="max-h-full max-w-full object-contain" />
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
